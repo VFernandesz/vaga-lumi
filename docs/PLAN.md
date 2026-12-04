@@ -282,7 +282,7 @@ Seis fases em sequência; cada uma termina com algo demonstrável e com os contr
 - [x] Gitleaks em *pre-commit*; *secret scanning* e *push protection* ligados
 - [x] Solução .NET 10 em camadas (Domain, Application, Infrastructure, Api, Worker)
 - [ ] App Next.js
-- [ ] Docker Compose com API, web e PostgreSQL
+- [x] Docker Compose com API, worker e PostgreSQL (web entra com o app Next.js)
 - [x] CI com build, testes, CodeQL, Dependabot e Actions fixadas por SHA
 
 **Fase 1 — Autenticação e credenciais** (pronta quando eu logo e salvo o token cifrado)
