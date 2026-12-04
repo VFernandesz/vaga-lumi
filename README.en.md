@@ -1,0 +1,118 @@
+# Vaga.Lumi
+
+**English** · [Português](README.md)
+
+[![CI](https://github.com/VFernandesz/vaga-lumi/actions/workflows/ci.yml/badge.svg)](https://github.com/VFernandesz/vaga-lumi/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/VFernandesz/vaga-lumi/actions/workflows/codeql.yml/badge.svg)](https://github.com/VFernandesz/vaga-lumi/actions/workflows/codeql.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+A self-hosted copilot for a developer's job search.
+
+## The problem
+
+Looking for a job is a manual loop: open the job board, read the same listings again, guess which
+ones are worth the effort, rewrite the resume, lose track of what you applied to and when. The
+reading is repetitive and the prioritising is guesswork, so the time goes to searching instead of
+to applying well.
+
+Vaga.Lumi keeps the catalog in sync, ranks it against your actual skills with a score you can
+argue with, and follows each application through to the end.
+
+## What it does
+
+- **Keeps the catalog current.** Syncs remote developer jobs from the
+  [Rebase Jobs](https://rebasedev.com.br/jobs/) API twice a day. A job that closes stays in the
+  database, so your history survives.
+- **Scores every job, hides none.** A 0–100 match against your profile, used only to sort and
+  filter. Each score shows its reasoning: *has C#, PostgreSQL · missing Go, Kafka*.
+- **Tracks applications.** A kanban pipeline with stage history, synced with your list on Rebase.
+- **Tailors the resume per job.** Your base resume reorganised to lead with what the posting asks
+  for, exported to PDF. It never invents experience.
+
+**Lumi** is the set of AI-powered actions. They are optional: set `Llm__Provider=None` and the app
+falls back to rule-based selection. Bring your own key, or run a local model through Ollama — the
+repository ships no key and never uses the author's.
+
+## Status
+
+**Early development — the app does not do anything useful yet.** The foundation is in place and
+the features listed above are not. [`docs/PLAN.md`](docs/PLAN.md) tracks the six phases.
+
+| Phase 0 — secure foundation | |
+| --- | --- |
+| Public repository with secret scanning and a pre-commit hook | done |
+| Layered .NET 10 solution, dependency rule enforced by tests | done |
+| CI: build, tests, CodeQL, Dependabot, actions pinned by SHA | done |
+| Docker Compose: api, worker, PostgreSQL | done |
+| Next.js app | not yet |
+
+## How it is built
+
+```mermaid
+flowchart TD
+    Entry["Api · Worker<br/>HTTP and scheduled jobs"]
+    Infra["Infrastructure<br/>EF Core · Rebase client · LLM · storage"]
+    App["Application<br/>use cases and ports"]
+    Domain["Domain<br/>entities and rules · zero dependencies"]
+
+    Entry --> Infra
+    Entry --> App
+    Infra --> App
+    App --> Domain
+
+    classDef layer fill:#eef2ff,stroke:#4338ca,stroke-width:1px,color:#1e1b4b
+    classDef core fill:#ecfdf5,stroke:#047857,stroke-width:2px,color:#064e3b
+    class Entry,Infra,App layer
+    class Domain core
+```
+
+Dependencies point inward and never outward, so the scoring and pipeline rules are testable
+without a database, an HTTP server or the Rebase API. The rule is not a convention anyone has to
+remember: architecture tests assert every arrow, and CI fails on a violation naming the offending
+type.
+
+.NET 10 · ASP.NET Core · EF Core · PostgreSQL · Next.js · TypeScript · Docker Compose · QuestPDF
+
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) has the full picture: the runtime topology, where
+secrets live, and what each project holds today versus what it will hold.
+
+## Running locally
+
+Requires Docker and the .NET 10 SDK.
+
+```bash
+cp .env.example .env     # placeholders work for a local run
+docker compose up -d
+curl http://127.0.0.1:8080/health/live
+```
+
+`docker compose down` stops it. To work outside containers: `dotnet build`, `dotnet test`,
+`dotnet run --project src/Vaga.Lumi.Api`.
+
+## Security
+
+The repository is public and the code is the thing people read, so security could not be a final
+phase. These controls exist today, not on a roadmap:
+
+**Secrets.** Nothing but `.env.example` with placeholders. Three independent layers guard it:
+gitleaks as a pre-commit hook, gitleaks again in CI (the hook only runs in clones that enabled it),
+and GitHub secret scanning with push protection.
+
+**Containers.** Both .NET services run from chiseled images — no shell, no package manager — as a
+non-root user, with a read-only root filesystem and every Linux capability dropped. PostgreSQL
+publishes no port and is reachable only from the compose network; the API binds to `127.0.0.1`.
+CI starts the stack on every pull request and fails if the database port ever appears on the host.
+
+**Supply chain.** Lockfiles are committed and CI restores in locked mode. Restore is pinned to a
+single feed with source mapping. A known vulnerability in a direct *or* transitive package fails
+the build. GitHub Actions are pinned by commit SHA, because a tag can be moved and a SHA cannot.
+
+**Main is protected.** Pull request required, four checks green, linear history, no force pushes.
+
+Coming with authentication: the Rebase token encrypted at rest and never returned by the API, a
+global `UserId` filter on every personal entity, and a test proving one user cannot read another's
+data. Reporting channel in [`SECURITY.md`](SECURITY.md).
+
+## License
+
+[MIT](LICENSE)

@@ -14,6 +14,10 @@ The repository is **public**. Treat every change as if it will be read by a secu
 ## Language
 
 - Code, identifiers, commits, PR titles and repo docs: **English**.
+- The README is bilingual and is the project's front door: `README.md` is Brazilian Portuguese,
+  `README.en.md` is its English counterpart. **A change to one requires the same change to the
+  other, in the same PR.** Two READMEs that drift are worse than one.
+- `docs/PLAN.md` is Portuguese. `docs/ARCHITECTURE.md` and the ADRs are English.
 - The owner may talk to you in Brazilian Portuguese; answer in Portuguese.
 
 ## Stack

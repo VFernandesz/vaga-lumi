@@ -1,57 +1,60 @@
 # Vaga.Lumi
 
+**Português** · [English](README.en.md)
+
 [![CI](https://github.com/VFernandesz/vaga-lumi/actions/workflows/ci.yml/badge.svg)](https://github.com/VFernandesz/vaga-lumi/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/VFernandesz/vaga-lumi/actions/workflows/codeql.yml/badge.svg)](https://github.com/VFernandesz/vaga-lumi/actions/workflows/codeql.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A self-hosted copilot for a developer's job search.
+Um copiloto auto-hospedado para a busca de emprego de quem programa.
 
-## The problem
+## O problema
 
-Looking for a job is a manual loop: open the job board, read the same listings again, guess which
-ones are worth the effort, rewrite the resume, lose track of what you applied to and when. The
-reading is repetitive and the prioritising is guesswork, so the time goes to searching instead of
-to applying well.
+Procurar vaga é um ciclo manual: abrir o site, reler os mesmos anúncios, adivinhar quais valem o
+esforço, reescrever o currículo, perder o controle do que foi enviado e quando. A leitura é
+repetitiva e a priorização é chute, então o tempo vai para a procura em vez de ir para
+candidaturas bem feitas.
 
-Vaga.Lumi keeps the catalog in sync, ranks it against your actual skills with a score you can
-argue with, and follows each application through to the end.
+O Vaga.Lumi mantém o catálogo sincronizado, ordena as vagas pelas suas skills reais com uma nota
+que você pode contestar, e acompanha cada candidatura até o fim.
 
-## What it does
+## O que faz
 
-- **Keeps the catalog current.** Syncs remote developer jobs from the
-  [Rebase Jobs](https://rebasedev.com.br/jobs/) API twice a day. A job that closes stays in the
-  database, so your history survives.
-- **Scores every job, hides none.** A 0–100 match against your profile, used only to sort and
-  filter. Each score shows its reasoning: *has C#, PostgreSQL · missing Go, Kafka*.
-- **Tracks applications.** A kanban pipeline with stage history, synced with your list on Rebase.
-- **Tailors the resume per job.** Your base resume reorganised to lead with what the posting asks
-  for, exported to PDF. It never invents experience.
+- **Mantém o catálogo atualizado.** Sincroniza vagas remotas da API da
+  [Rebase Jobs](https://rebasedev.com.br/jobs/) duas vezes por dia. Vaga encerrada continua no
+  banco, então o seu histórico sobrevive.
+- **Pontua todas as vagas, não esconde nenhuma.** Nota de 0 a 100 contra o seu perfil, usada só
+  para ordenar e filtrar. Cada nota mostra o motivo: *tem C#, PostgreSQL · falta Go, Kafka*.
+- **Acompanha as candidaturas.** Kanban com histórico de estágios, sincronizado com a sua lista
+  na Rebase.
+- **Adapta o currículo por vaga.** O seu currículo base reorganizado para destacar o que o anúncio
+  pede, exportado em PDF. Nunca inventa experiência.
 
-**Lumi** is the set of AI-powered actions. They are optional: set `Llm__Provider=None` and the app
-falls back to rule-based selection. Bring your own key, or run a local model through Ollama — the
-repository ships no key and never uses the author's.
+**Lumi** é o conjunto de ações com IA. São opcionais: com `Llm__Provider=None` o app cai para
+seleção por regras e funciona inteiro. Você traz a sua própria chave, ou roda um modelo local pelo
+Ollama — o repositório não contém chave nenhuma e nunca usa a do autor.
 
 ## Status
 
-**Early development — the app does not do anything useful yet.** The foundation is in place and
-the features listed above are not. [`docs/PLAN.md`](docs/PLAN.md) tracks the six phases.
+**Em desenvolvimento inicial — o app ainda não faz nada de útil.** A fundação está pronta; as
+funcionalidades acima, não. O [`docs/PLAN.md`](docs/PLAN.md) acompanha as seis fases.
 
-| Phase 0 — secure foundation | |
+| Fase 0 — fundação segura | |
 | --- | --- |
-| Public repository with secret scanning and a pre-commit hook | done |
-| Layered .NET 10 solution, dependency rule enforced by tests | done |
-| CI: build, tests, CodeQL, Dependabot, actions pinned by SHA | done |
-| Docker Compose: api, worker, PostgreSQL | done |
-| Next.js app | not yet |
+| Repositório público com secret scanning e hook de pre-commit | pronto |
+| Solução .NET 10 em camadas, com a regra de dependência testada | pronto |
+| CI: build, testes, CodeQL, Dependabot, Actions fixadas por SHA | pronto |
+| Docker Compose: api, worker, PostgreSQL | pronto |
+| App Next.js | ainda não |
 
-## How it is built
+## Como é construído
 
 ```mermaid
 flowchart TD
-    Entry["Api · Worker<br/>HTTP and scheduled jobs"]
-    Infra["Infrastructure<br/>EF Core · Rebase client · LLM · storage"]
-    App["Application<br/>use cases and ports"]
-    Domain["Domain<br/>entities and rules · zero dependencies"]
+    Entry["Api · Worker<br/>HTTP e tarefas agendadas"]
+    Infra["Infrastructure<br/>EF Core · cliente Rebase · LLM · armazenamento"]
+    App["Application<br/>casos de uso e portas"]
+    Domain["Domain<br/>entidades e regras · zero dependências"]
 
     Entry --> Infra
     Entry --> App
@@ -64,53 +67,56 @@ flowchart TD
     class Domain core
 ```
 
-Dependencies point inward and never outward, so the scoring and pipeline rules are testable
-without a database, an HTTP server or the Rebase API. The rule is not a convention anyone has to
-remember: architecture tests assert every arrow, and CI fails on a violation naming the offending
-type.
+As dependências apontam sempre para dentro, nunca para fora — é isso que torna as regras de
+pontuação e de pipeline testáveis sem banco, sem servidor HTTP e sem a API da Rebase. E a regra
+não é uma convenção que alguém precisa lembrar: testes de arquitetura verificam cada seta, e o CI
+falha apontando o tipo culpado.
 
 .NET 10 · ASP.NET Core · EF Core · PostgreSQL · Next.js · TypeScript · Docker Compose · QuestPDF
 
-[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) has the full picture: the runtime topology, where
-secrets live, and what each project holds today versus what it will hold.
+O [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) tem o quadro completo — topologia de execução,
+onde ficam os segredos, e o que cada projeto contém hoje contra o que vai conter. *(em inglês)*
 
-## Running locally
+## Rodando localmente
 
-Requires Docker and the .NET 10 SDK.
+Precisa de Docker e do SDK do .NET 10.
 
 ```bash
-cp .env.example .env     # placeholders work for a local run
+cp .env.example .env     # os placeholders já servem para rodar local
 docker compose up -d
 curl http://127.0.0.1:8080/health/live
 ```
 
-`docker compose down` stops it. To work outside containers: `dotnet build`, `dotnet test`,
+`docker compose down` derruba. Para trabalhar fora dos containers: `dotnet build`, `dotnet test`,
 `dotnet run --project src/Vaga.Lumi.Api`.
 
-## Security
+## Segurança
 
-The repository is public and the code is the thing people read, so security could not be a final
-phase. These controls exist today, not on a roadmap:
+O repositório é público e o código é o que as pessoas leem, então segurança não podia ser uma fase
+final. Os controles abaixo existem hoje, não são promessa de roteiro:
 
-**Secrets.** Nothing but `.env.example` with placeholders. Three independent layers guard it:
-gitleaks as a pre-commit hook, gitleaks again in CI (the hook only runs in clones that enabled it),
-and GitHub secret scanning with push protection.
+**Segredos.** Nada além do `.env.example` com placeholders. Três camadas independentes protegem
+isso: gitleaks como hook de pre-commit, gitleaks de novo no CI (o hook só roda em clones que o
+habilitaram) e o secret scanning do GitHub com push protection.
 
-**Containers.** Both .NET services run from chiseled images — no shell, no package manager — as a
-non-root user, with a read-only root filesystem and every Linux capability dropped. PostgreSQL
-publishes no port and is reachable only from the compose network; the API binds to `127.0.0.1`.
-CI starts the stack on every pull request and fails if the database port ever appears on the host.
+**Containers.** Os dois serviços .NET rodam a partir de imagens chiseled — sem shell, sem
+gerenciador de pacotes — como usuário não-root, com filesystem somente leitura e todas as
+capabilities do Linux removidas. O PostgreSQL não publica porta e só é alcançável pela rede do
+Compose; a API escuta em `127.0.0.1`. O CI sobe a stack a cada pull request e **falha** se a porta
+do banco aparecer no host.
 
-**Supply chain.** Lockfiles are committed and CI restores in locked mode. Restore is pinned to a
-single feed with source mapping. A known vulnerability in a direct *or* transitive package fails
-the build. GitHub Actions are pinned by commit SHA, because a tag can be moved and a SHA cannot.
+**Cadeia de suprimentos.** Lockfiles versionados e o CI restaura em modo travado. O restore está
+preso a uma única fonte, com mapeamento por pacote. Uma vulnerabilidade conhecida em dependência
+direta *ou* transitiva quebra o build. As GitHub Actions são fixadas por SHA de commit, porque tag
+pode ser movida e SHA não.
 
-**Main is protected.** Pull request required, four checks green, linear history, no force pushes.
+**A `main` é protegida.** Pull request obrigatório, quatro checks verdes, história linear, sem
+force-push.
 
-Coming with authentication: the Rebase token encrypted at rest and never returned by the API, a
-global `UserId` filter on every personal entity, and a test proving one user cannot read another's
-data. Reporting channel in [`SECURITY.md`](SECURITY.md).
+Chegam junto com a autenticação: o token da Rebase cifrado em repouso e nunca devolvido pela API,
+filtro global por `UserId` em toda entidade pessoal, e um teste provando que um usuário não lê o
+dado de outro. Canal de reporte no [`SECURITY.md`](SECURITY.md).
 
-## License
+## Licença
 
 [MIT](LICENSE)
