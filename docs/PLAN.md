@@ -1,0 +1,339 @@
+# Plano — Vaga.Lumi
+
+Dec 4, 2026 · @VFernandes
+
+## Visão geral
+
+Um painel pessoal que importa as vagas da Rebase Jobs, pontua cada uma contra o meu perfil e conduz a candidatura até o fim, sem cadastro manual de vagas. O repositório será público no GitHub e o projeto roda localmente com Docker, sem nuvem por enquanto. Como o código é público, segurança é requisito desde o primeiro commit, não uma fase final.
+
+**Objetivos**
+
+- Projeto de portfólio que demonstre nível pleno: integração robusta com API externa, arquitetura em camadas, testes, CI e segurança.
+- Uso real na minha busca de emprego: menos tempo procurando vaga, mais tempo em candidaturas bem feitas.
+
+**Escopo do MVP**
+
+- Sincronizar o catálogo da Rebase com o banco local.
+- Pontuação de compatibilidade explicável, usada para ordenar e filtrar, nunca para esconder vagas.
+- Pipeline de candidaturas em kanban, sincronizado com a minha lista na Rebase.
+- Currículo adaptado por vaga, em PDF: o currículo base reorganizado para destacar o que a vaga pede, sem inventar experiência.
+
+**Fora do escopo**
+
+- Envio automático de candidaturas.
+- Republicar o catálogo da Rebase para terceiros: cada usuário usa o próprio token.
+- Multiusuário aberto ao público no MVP: a aplicação nasce single-tenant (só eu), com o modelo de dados já preparado para vários usuários.
+
+## Arquitetura e stack
+
+O back-end .NET 10 é o único ponto que guarda segredos e conversa com serviços externos; o Next.js só desenha telas e fala com a minha API.
+
+&#91;embedded content: arquitetura · 6 componentes internos, 3 serviços externos\]
+
+O navegador só carrega um cookie de sessão; o token da Rebase e as chaves do LLM ficam cifrados no back-end, e o worker faz a sincronização e a geração de PDFs fora do ciclo das requisições.
+
+| Camada | Tecnologia |
+| --- | --- |
+| Back-end | .NET 10 (LTS), ASP.NET Core, EF Core, FluentValidation, Polly, Serilog |
+| Tarefas agendadas | Hangfire com armazenamento no PostgreSQL, ou Worker Service |
+| Front-end | Next.js (App Router), TypeScript, TanStack Query, shadcn/ui |
+| Banco | PostgreSQL |
+| PDF | QuestPDF |
+| Infraestrutura | Docker Compose (nuvem fica para depois) |
+
+**Organização da solução .NET:** `Domain` (entidades e regras, sem dependências), `Application` (casos de uso), `Infrastructure` (EF Core, cliente da Rebase, armazenamento de arquivos, LLM), `Api` e `Worker` como pontos de entrada. Cada decisão relevante vira um ADR curto em `docs/adr`.
+
+## Modelo de dados
+
+O `slug` da Rebase é a chave natural de cada vaga; todo dado pessoal pertence a um `UserId`, mesmo com um único usuário no MVP.
+
+| Entidade | Campos principais | Observações |
+| --- | --- | --- |
+| `User` | Id, Email, ExternalLoginId, CreatedAt | Identidade vinda do provedor de login; sem senha própria |
+| `ProviderCredential` | Id, UserId, Provider (Rebase), TokenCiphertext, KeyVersion, LastValidatedAt | Token da Rebase cifrado em repouso; nunca devolvido pela API |
+| `Job` | Id, Slug (único), Title, Company, Level, ContractType, Skills (jsonb), DescriptionMd, SourceUrl, Status (Open/Closed), FirstSeenAt, LastSeenAt, ClosedAt | Catálogo sincronizado; vaga encerrada continua no banco |
+| `Company` | Id, Slug, Name, Website | Vem de `/api/v1/companies` |
+| `Profile` | Id, UserId, Skills (com peso e anos), TargetLevel, Preferences (jsonb) | Base da pontuação |
+| `Resume` | Id, UserId, Version, ContentJson, CreatedAt | Currículo base estruturado, versionado |
+| `JobMatch` | JobId, UserId, Score, MatchedSkills, MissingSkills, AlgorithmVersion, ComputedAt | Recalculado quando a vaga ou o perfil mudam |
+| `Application` | Id, UserId, JobId (ou ExternalJobId), Stage, Notes, AppliedAt, UpdatedAt | Kanban; histórico de mudanças em `ApplicationEvent` |
+| `ExternalJob` | Id, UserId, Url, Title, Company, DescriptionMd, RebaseExternalId | Vagas de LinkedIn, Indeed etc., espelhadas em `/eu/externas` |
+| `TailoredResume` | Id, ApplicationId, ResumeVersion, PdfObjectKey, PromptVersion, CreatedAt | PDF guardado fora do banco, em volume local por enquanto |
+| `SyncRun` | Id, StartedAt, FinishedAt, Created, Updated, Closed, Error | Auditoria e observabilidade da sincronização |
+| `AuditLog` | Id, UserId, Action, TargetId, Ip, At | Ações sensíveis: login, troca de token, exportação |
+
+**Índices:** `Job(Slug)` único; `Job(Status, LastSeenAt)`; GIN em `Job.Skills`; `JobMatch(UserId, Score DESC)`; `Application(UserId, Stage)`.
+
+**Migrações:** EF Core Migrations versionadas no repositório e aplicadas por um passo separado do deploy, nunca pela aplicação ao subir.
+
+## Integração com a Rebase
+
+A sincronização roda duas vezes por dia, logo depois das varreduras da Rebase (6h e 18h, horário de Brasília), e é idempotente: rodar duas vezes seguidas não muda nada.
+
+**Contrato usado** ([documentação](https://rebasedev.com.br/jobs/api), [guia para agentes](https://rebasedev.com.br/jobs/llms.txt))
+
+| Endpoint | Uso no projeto |
+| --- | --- |
+| `GET /api/v1/meta` | Verificação de saúde e limites antes de cada sincronização (não exige token) |
+| `GET /api/v1/agent/jobs` | Carga principal: vagas com o anúncio completo |
+| `GET /api/v1/jobs/{slug}` | Reprocessar uma vaga específica |
+| `GET /api/v1/companies` | Dados das empresas |
+| `/api/v1/eu/vagas` e `/eu/ocultas` | Espelhar "acompanhar" e "ocultar" feitos no painel |
+| `/api/v1/eu/externas` | Vagas externas coladas por link |
+
+**Fluxo da sincronização**
+
+1. Agendamento por Hangfire (ou `BackgroundService` + Quartz) às 6h15 e 18h15 BRT, com trava distribuída para nunca rodar em paralelo.
+2. Busca paginada em `/agent/jobs`; cada vaga vira um *upsert* por `Slug`, com `LastSeenAt = agora`.
+3. Vagas abertas que não apareceram na rodada são marcadas `Closed`, mas o histórico do pipeline continua.
+4. Vagas novas ou alteradas disparam o recálculo de `JobMatch`.
+5. Grava um `SyncRun` com contagens e erro, se houver.
+
+**Resiliência**
+
+- Cliente HTTP tipado (`IHttpClientFactory`) com Polly: timeout, retentativa com *backoff* exponencial e *jitter* só para 5xx e falhas de rede, e *circuit breaker*.
+- Limite de 60 chamadas por minuto por conta: um *rate limiter* local (token bucket) mantém margem, e o cabeçalho `X-RateLimit-Remaining` reduz o ritmo quando chega perto de zero. Resposta 429 respeita `Retry-After`.
+- 401 ou 403 interrompem a rodada e marcam a credencial como inválida: não adianta repetir. O 403 costuma indicar que a conta deixou de aceitar os e-mails "Novidades".
+- Tudo o que vem da API é tratado como entrada não confiável: validação de esquema, tamanho máximo de campos e sanitização do Markdown do anúncio antes de renderizar.
+
+**Escrita na Rebase** (acompanhar, ocultar, externas) passa por uma fila *outbox* no banco: a ação vale no painel na hora e é enviada à Rebase em segundo plano, com retentativa.
+
+## Compatibilidade e filtros
+
+Toda vaga do catálogo aparece; a nota de 0 a 100 só ordena e filtra, e cada nota mostra o motivo.
+
+**Cálculo da nota (versão 1, por regras)**
+
+- Skills: cobertura ponderada das skills da vaga pelas do perfil, com peso maior para as obrigatórias. Sinônimos normalizados (".NET Core" = ".NET", "Postgres" = "PostgreSQL").
+- Nível: bônus quando o nível da vaga bate com o alvo (Pleno), penalidade leve para Sênior e Júnior.
+- Contrato: ajuste conforme preferência (PJ, CLT, EOR), sem zerar a nota.
+- O resultado guarda `MatchedSkills`, `MissingSkills` e `AlgorithmVersion`, para a nota ser reproduzível e testável.
+
+**Versão 2 (opcional):** um LLM lê o anúncio e extrai requisitos que não estão na lista de skills (anos de experiência, inglês, fuso). Entra como sinal extra, nunca substitui a regra.
+
+**Na interface**
+
+- Cada cartão mostra "tem: C#, PostgreSQL · falta: Go, Kafka".
+- Filtros: nota mínima, skill, nível, contrato, empresa, data de publicação, status no pipeline.
+- Filtros ficam na URL (`?nota=70&skill=dotnet&nivel=pleno`) para salvar e compartilhar a busca.
+- Uma vaga só sai da lista quando eu a oculto; a ação vai também para `/eu/ocultas` e pode ser desfeita.
+
+**Lacunas de skills (v2):** contagem das skills que faltam nas vagas com nota acima de 60, para orientar o que estudar.
+
+## Segurança
+
+O código é público, então a segurança não pode depender de segredo no código: nenhum segredo no repositório, todo dado pessoal isolado por usuário e tudo o que vem de fora tratado como não confiável.
+
+**Modelo de ameaças**
+
+| Ativo | Ameaça | Controle principal |
+| --- | --- | --- |
+| Token da Rebase | Vazamento no Git, em log ou pela API | Nunca no repositório; cifrado em repouso; nunca devolvido nem logado |
+| Chave do provedor de LLM e segredo do OAuth do GitHub | Commit acidental | `dotnet user-secrets` e `.env` fora do Git; varredura de segredos |
+| Currículo e dados pessoais | Acesso por outro usuário (BOLA), arquivo exposto | Filtro por `UserId` em toda consulta; PDFs servidos só pela API, depois de conferir o dono |
+| Sessão do usuário | Roubo de token no navegador, CSRF | Cookie `HttpOnly`, `Secure`, `SameSite`; antiforgery; nada em `localStorage` |
+| Anúncio da vaga (Markdown) | XSS armazenado | Sanitização no servidor e no front; CSP restritiva |
+| Link de vaga externa | SSRF ao buscar URL arbitrária | O servidor não baixa URLs de usuário; o link vai para a Rebase, que faz a leitura |
+| Prompt do LLM | Injeção de prompt pelo texto da vaga | LLM sem ferramentas, saída validada por esquema, sem segredos no prompt |
+| Dependências e imagens | Pacote ou imagem com vulnerabilidade | Dependabot, CodeQL, Trivy, Actions fixadas por SHA |
+
+**Autenticação e sessão**
+
+- Login com GitHub (OAuth) no ASP.NET Core; sem senha própria, então não há senha para vazar.
+- Lista de e-mails permitidos no MVP: qualquer outra conta recebe 403, mesmo autenticada.
+- Padrão BFF: o back-end .NET guarda a sessão em cookie `HttpOnly; Secure; SameSite=Lax`, e o Next.js nunca manipula tokens. Front e API no mesmo site (por exemplo `app.` e `api.` do mesmo domínio).
+- Antiforgery do ASP.NET Core em toda requisição que altera estado.
+- Sessão com expiração deslizante curta e logout que invalida no servidor.
+
+**Autorização e API**
+
+- Filtro global do EF Core por `UserId` em todas as entidades pessoais, com teste automatizado que tenta ler dado de outro usuário (BOLA).
+- DTOs explícitos de entrada e saída: nada de expor entidade nem aceitar *binding* de campos não previstos.
+- Validação com FluentValidation; limites de tamanho de corpo e de paginação.
+- Rate limiting do ASP.NET Core por usuário e por IP, mais rígido em login e em geração de currículo.
+- Erros no formato `ProblemDetails`, sem stack trace em produção.
+
+**Segredos e criptografia**
+
+- Local: `dotnet user-secrets` e `.env` fora do Git; o repositório só tem `.env.example` com valores falsos.
+- Token da Rebase cifrado com ASP.NET Data Protection; as chaves de proteção ficam fora do repositório, com `KeyVersion` para rotação.
+- HTTPS também local, com o certificado de desenvolvimento do .NET; HSTS quando houver publicação.
+- Numa publicação futura: o gerenciador de segredos do provedor de nuvem, nunca segredo em imagem ou em disco.
+
+**Front-end**
+
+- Cabeçalhos: CSP com `nonce`, `frame-ancestors 'none'`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`.
+- Markdown renderizado com `react-markdown` + `rehype-sanitize`; nada de `dangerouslySetInnerHTML`.
+- Variáveis `NEXT_PUBLIC_*` revisadas: nenhuma pode conter segredo.
+
+**LLM e geração de currículo**
+
+- O texto da vaga entra no prompt como dado delimitado, nunca como instrução; o modelo não tem acesso a ferramentas nem a outros dados.
+- A saída é JSON validado por esquema antes de virar PDF; texto fora do esquema é descartado.
+- PDF gerado com QuestPDF (C# puro), sem navegador *headless*: elimina uma classe inteira de SSRF e XSS.
+- Limite de custo por dia e por usuário; o currículo enviado ao provedor é o mínimo necessário.
+
+**Provedor do LLM: cada instância traz a própria chave**
+
+- Quem clona o projeto é o operador da própria instância: escolhe o provedor e coloca a chave no `.env` ou no `dotnet user-secrets`. O repositório não tem chave nenhuma e o projeto nunca usa a chave do autor.
+- Abstração `IChatClient` (Microsoft.Extensions.AI) com adaptadores por configuração: `Llm__Provider` = `Ollama`, `OpenAI`, `Anthropic`, `Gemini` ou `None`.
+- `Ollama` roda um modelo local pelo Docker Compose: sem custo, sem chave e sem o currículo sair da máquina.
+- `None` usa o modo por regras (itens do currículo com tags, escolhidos pelas skills da vaga). O app funciona inteiro sem IA.
+- A chave é configuração do servidor, nunca enviada ao front nem pedida na tela. Se um dia houver versão hospedada para vários usuários, cada um cadastra a própria chave, cifrada como o token da Rebase.
+
+**Logs e auditoria**
+
+- Serilog com máscara para tokens, cookies, e-mails e cabeçalho `Authorization`.
+- `AuditLog` para login, troca de token, exportação e exclusão de dados.
+- Exclusão de conta apaga dados pessoais e PDFs (LGPD).
+
+**Cadeia de suprimentos e repositório público**
+
+- Gitleaks em *pre-commit* e no CI; *secret scanning* e *push protection* do GitHub ligados.
+- Dependabot para NuGet, npm, Docker e Actions; `dotnet list package --vulnerable` e `npm audit` no CI.
+- CodeQL para C# e TypeScript; Trivy nas imagens; lockfiles versionados.
+- GitHub Actions fixadas por SHA, `permissions` mínimas no `GITHUB_TOKEN`, deploy só da `main` protegida.
+- Imagens Docker *chiseled* do .NET, usuário não root, sistema de arquivos somente leitura.
+- `SECURITY.md` com canal de reporte; dados de demonstração fictícios, nunca o meu currículo real.
+
+## API do back-end
+
+A API é versionada em `/api/v1`, publica o OpenAPI e exige sessão em todas as rotas, exceto login e saúde.
+
+| Método e rota | O que faz | Observações de segurança |
+| --- | --- | --- |
+| `GET /health/live`, `/health/ready` | Saúde para o balanceador | Sem dados internos na resposta |
+| `GET /auth/login`, `POST /auth/logout`, `GET /auth/me` | Sessão OIDC | Logout exige antiforgery |
+| `PUT /me/credentials/rebase` | Salva ou troca o token da Rebase | Só escrita; valida o token em `/meta` antes de cifrar e gravar |
+| `DELETE /me/credentials/rebase` | Remove o token | Registrado no `AuditLog` |
+| `GET /jobs` | Lista com nota e filtros (`minScore`, `skill`, `level`, `contract`, `status`, `page`) | Tamanho de página com teto |
+| `GET /jobs/{slug}` | Detalhe com motivo da nota | Markdown já sanitizado |
+| `POST /jobs/{slug}/track`, `/hide`, `/unhide` | Acompanhar e ocultar | Vai para a *outbox* rumo à Rebase |
+| `GET /applications`, `POST /applications`, `PATCH /applications/{id}` | Kanban | Mudança de estágio gera `ApplicationEvent` |
+| `POST /external-jobs` | Vaga externa por link | Só aceita `https`; o servidor não baixa a URL |
+| `GET /profile`, `PUT /profile` | Skills e preferências | Recalcula `JobMatch` em segundo plano |
+| `GET /resumes`, `POST /resumes` | Currículo base versionado | Limite de tamanho |
+| `POST /applications/{id}/tailored-resume` | Gera currículo adaptado | Rate limit forte e teto de custo |
+| `GET /tailored-resumes/{id}/download` | Baixa o PDF | Servido pela API depois de conferir o dono |
+| `POST /admin/sync` | Força uma sincronização | Só o papel `Admin` |
+| `DELETE /me` | Exclui conta e dados | Confirmação explícita; apaga os PDFs |
+
+O cliente TypeScript do front é gerado do OpenAPI (orval ou openapi-typescript) no build, então uma mudança de contrato quebra a compilação do Next.js.
+
+## Front-end Next.js
+
+Next.js com App Router e TypeScript estrito; o front só conversa com a minha API, nunca com a Rebase nem com o LLM.
+
+| Tela | Conteúdo |
+| --- | --- |
+| Vagas | Lista com nota, motivo e filtros na URL; ações de acompanhar e ocultar |
+| Detalhe da vaga | Anúncio, skills que tenho e que faltam, botão "preparar candidatura" |
+| Pipeline | Kanban arrastável por estágio, com notas e datas |
+| Currículos | Currículo base e PDFs adaptados por vaga |
+| Perfil | Skills com peso, nível-alvo, preferência de contrato |
+| Configurações | Token da Rebase (só "configurado em \<data>", nunca o valor), exclusão de conta |
+
+**Escolhas técnicas:** TanStack Query para cache e estados de carregamento; shadcn/ui com Tailwind; dnd-kit no kanban; Zod para validar formulários no cliente (a validação que vale é a do servidor); Playwright para os fluxos principais.
+
+**Modo demonstração:** um perfil e vagas fictícios permitem que recrutadores vejam o projeto rodando sem token e sem dados reais.
+
+## Infraestrutura
+
+Tudo roda localmente com `docker compose up`; não há nuvem no plano atual, mas o código já nasce pronto para ela.
+
+**Docker Compose**
+
+- `api` (.NET 10), `worker`, `web` (Next.js) e `db` (PostgreSQL).
+- Só `web` e `api` expõem porta, ligadas a `127.0.0.1`; o banco fica na rede interna do Compose.
+- PDFs num volume local atrás de uma interface `IFileStorage`, que pode virar armazenamento em nuvem sem mexer no domínio.
+- Segredos em `dotnet user-secrets` e `.env` fora do Git; o repositório só tem `.env.example`.
+- Seed com dados fictícios para o modo demonstração.
+
+**Pronto para nuvem, sem depender dela:** configuração só por variáveis de ambiente, imagens não root, health checks e logs em JSON. Isso serve para qualquer provedor, se e quando chegar a hora.
+
+## CI/CD e qualidade
+
+Nenhum código chega à `main` sem passar por build, testes e varreduras de segurança.
+
+**Testes**
+
+- Unidade (xUnit): pontuação, normalização de skills, regras do pipeline.
+- Integração: Testcontainers com PostgreSQL real e WireMock simulando a Rebase (429, 401, 5xx, paginação, vaga encerrada).
+- Segurança: teste de BOLA (usuário A não lê dado de B), teste de que o token nunca aparece em resposta nem em log, teste de cabeçalhos.
+- Front: Vitest nos componentes e Playwright nos fluxos principais.
+- Arquitetura: NetArchTest garante que o domínio não depende da infraestrutura.
+
+**Pipeline no GitHub Actions**
+
+1. Pull request: build .NET e Next.js, testes, cobertura, lint (`dotnet format`, ESLint), Gitleaks, CodeQL, auditoria de pacotes.
+2. Merge na `main`: build das imagens, Trivy e publicação no GitHub Container Registry.
+3. ZAP *baseline scan* contra a aplicação rodando no próprio CI, com Docker Compose.
+4. Deploy: fora do escopo por enquanto; quando existir, usa OIDC (sem chave guardada no GitHub) e migrações em passo separado.
+
+**Regras do repositório:** `main` protegida, PR obrigatório, checks obrigatórios, Dependabot semanal, README com diagrama e GIF de demonstração, ADRs curtos em `docs/adr` para as decisões de arquitetura.
+
+## Roteiro
+
+Seis fases em sequência; cada uma termina com algo demonstrável e com os controles de segurança daquela fase já prontos.
+
+**Fase 0 — Fundação segura** (pronta quando o repositório público tem CI verde e nenhum segredo)
+
+- [ ] Repositório com `.gitignore`, `.env.example`, `SECURITY.md`, licença e README inicial
+- [ ] Gitleaks em *pre-commit*; *secret scanning* e *push protection* ligados
+- [ ] Solução .NET 10 em camadas (Domain, Application, Infrastructure, Api, Worker) e app Next.js
+- [ ] Docker Compose com API, web e PostgreSQL
+- [ ] CI com build, testes, CodeQL, Dependabot e Actions fixadas por SHA
+
+**Fase 1 — Autenticação e credenciais** (pronta quando eu logo e salvo o token cifrado)
+
+- [ ] Login OIDC, cookie BFF, antiforgery e lista de e-mails permitidos
+- [ ] Tela e endpoint para salvar o token da Rebase, validado em `/meta` e cifrado
+- [ ] Filtro global por `UserId` e teste de BOLA
+- [ ] Serilog com máscara de dados sensíveis
+
+**Fase 2 — Sincronização** (pronta quando o catálogo atualiza sozinho duas vezes por dia)
+
+- [ ] Cliente tipado da Rebase com Polly e *rate limiter*
+- [ ] Job agendado com *upsert* por `Slug`, fechamento de vagas e `SyncRun`
+- [ ] Testes de integração com WireMock (429, 401, 5xx)
+- [ ] Sanitização do Markdown dos anúncios
+
+**Fase 3 — Compatibilidade e lista de vagas** (pronta quando vejo todas as vagas ordenadas por nota, com motivo)
+
+- [ ] Perfil com skills e pesos; normalização de sinônimos
+- [ ] Cálculo de `JobMatch` versionado e testado
+- [ ] Tela de vagas com filtros na URL, acompanhar e ocultar (com *outbox* para a Rebase)
+
+**Fase 4 — Pipeline e currículo adaptado** (pronta quando gero um PDF por vaga e acompanho a candidatura)
+
+- [ ] Kanban com histórico de estágios
+- [ ] Currículo base estruturado e versionado
+- [ ] Geração do currículo adaptado (saída validada por esquema) e PDF com QuestPDF
+- [ ] Rate limit e teto de custo na geração
+
+**Fase 5 — Vitrine** (pronta quando qualquer pessoa sobe a demonstração com um comando)
+
+- [ ] `docker compose up` sobe a demonstração com dados fictícios
+- [ ] Dockerfiles verificados com hadolint e Trivy
+- [ ] ZAP *baseline scan* no CI
+- [ ] README com diagrama, GIF e seção de segurança
+
+**Depois do MVP:** vagas externas por link, lacunas de skills, alertas diários, servidor MCP próprio em C# e a Lumi como ações no detalhe da vaga (respostas de triagem, preparo de entrevista, mensagem ao recrutador), sem chat aberto: perguntas livres ficam com o servidor MCP.
+
+## Riscos e decisões em aberto
+
+O maior risco externo é a dependência de uma API beta de terceiros; o maior risco interno é o escopo crescer antes do MVP estar no ar.
+
+| Risco | Mitigação |
+| --- | --- |
+| A API da Rebase é beta e pode mudar ou sair do ar | Camada anticorrupção isolando o contrato; testes de contrato; dados locais continuam utilizáveis |
+| Termos de uso da Rebase restringirem usos | Ler os termos antes de publicar; nunca republicar o catálogo; cada usuário usa o próprio token |
+| Token exige aceitar os e-mails "Novidades" | Tratar 403 com mensagem clara na tela de configurações |
+| Custo do LLM | Geração só sob demanda, teto diário, modelo pequeno |
+| Escopo crescer (MCP, alertas, multiusuário, nuvem) antes do MVP | Fases fechadas; itens novos entram em "Depois do MVP" |
+
+**Decisões em aberto**
+
+- Provedor de LLM padrão no meu uso: um provedor pago ou Ollama local, considerando qualidade, custo e retenção de dados.
+- Nome escolhido: Vaga.Lumi, com a assistente Lumi. Falta conferir a disponibilidade no GitHub e, se houver publicação, do domínio.
+- Publicação em nuvem: se e onde, só depois do MVP.

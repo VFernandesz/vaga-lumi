@@ -1,0 +1,45 @@
+# --- Secrets (never commit) ---
+.env
+.env.*
+!.env.example
+*.pfx
+*.pem
+*.key
+secrets.json
+appsettings.*.local.json
+**/keys/
+
+# --- .NET ---
+bin/
+obj/
+*.user
+*.suo
+.vs/
+TestResults/
+coverage*/
+*.coverage
+
+# --- Node / Next.js ---
+node_modules/
+.next/
+out/
+web/coverage/
+*.tsbuildinfo
+next-env.d.ts
+npm-debug.log*
+
+# --- Tooling / OS ---
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.DS_Store
+Thumbs.db
+
+# --- Local data ---
+data/
+storage/
+*.log
+
+# --- Claude Code (local only) ---
+.claude/settings.local.json
