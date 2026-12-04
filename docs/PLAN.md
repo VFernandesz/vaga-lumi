@@ -278,9 +278,10 @@ Seis fases em sequência; cada uma termina com algo demonstrável e com os contr
 
 **Fase 0 — Fundação segura** (pronta quando o repositório público tem CI verde e nenhum segredo)
 
-- [ ] Repositório com `.gitignore`, `.env.example`, `SECURITY.md`, licença e README inicial
-- [ ] Gitleaks em *pre-commit*; *secret scanning* e *push protection* ligados
-- [ ] Solução .NET 10 em camadas (Domain, Application, Infrastructure, Api, Worker) e app Next.js
+- [x] Repositório com `.gitignore`, `.env.example`, `SECURITY.md`, licença e README inicial
+- [x] Gitleaks em *pre-commit*; *secret scanning* e *push protection* ligados
+- [x] Solução .NET 10 em camadas (Domain, Application, Infrastructure, Api, Worker)
+- [ ] App Next.js
 - [ ] Docker Compose com API, web e PostgreSQL
 - [ ] CI com build, testes, CodeQL, Dependabot e Actions fixadas por SHA
 
