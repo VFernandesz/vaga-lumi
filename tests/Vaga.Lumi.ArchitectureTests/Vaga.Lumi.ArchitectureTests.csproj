@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="NetArchTest.eNhancedEdition" />
+  </ItemGroup>
+
+  <!--
+    References every layer on purpose: the tests need all five assemblies in the output folder
+    to inspect what each one depends on.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Vaga.Lumi.Api\Vaga.Lumi.Api.csproj" />
+    <ProjectReference Include="..\..\src\Vaga.Lumi.Application\Vaga.Lumi.Application.csproj" />
+    <ProjectReference Include="..\..\src\Vaga.Lumi.Domain\Vaga.Lumi.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Vaga.Lumi.Infrastructure\Vaga.Lumi.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Vaga.Lumi.Worker\Vaga.Lumi.Worker.csproj" />
+  </ItemGroup>
+
+</Project>

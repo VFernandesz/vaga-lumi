@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Vaga.Lumi.Api\Vaga.Lumi.Api.csproj" />
+    <ProjectReference Include="..\..\src\Vaga.Lumi.Infrastructure\Vaga.Lumi.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The domain layer has no project and no package references, by design.
+    See docs/adr/0001-layered-solution-structure.md; Vaga.Lumi.ArchitectureTests enforces it.
+  -->
+
+</Project>

@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Vaga.Lumi.Application\Vaga.Lumi.Application.csproj" />
+    <ProjectReference Include="..\..\src\Vaga.Lumi.Domain\Vaga.Lumi.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

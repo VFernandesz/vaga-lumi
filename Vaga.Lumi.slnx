@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Vaga.Lumi.Api/Vaga.Lumi.Api.csproj" />
+    <Project Path="src/Vaga.Lumi.Application/Vaga.Lumi.Application.csproj" />
+    <Project Path="src/Vaga.Lumi.Domain/Vaga.Lumi.Domain.csproj" />
+    <Project Path="src/Vaga.Lumi.Infrastructure/Vaga.Lumi.Infrastructure.csproj" />
+    <Project Path="src/Vaga.Lumi.Worker/Vaga.Lumi.Worker.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Vaga.Lumi.ArchitectureTests/Vaga.Lumi.ArchitectureTests.csproj" />
+    <Project Path="tests/Vaga.Lumi.IntegrationTests/Vaga.Lumi.IntegrationTests.csproj" />
+    <Project Path="tests/Vaga.Lumi.UnitTests/Vaga.Lumi.UnitTests.csproj" />
+  </Folder>
+</Solution>

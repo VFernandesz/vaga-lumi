@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <UserSecretsId>bdcba91b-13f3-41c8-b728-8f52a95f1a09</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Vaga.Lumi.Application\Vaga.Lumi.Application.csproj" />
+    <ProjectReference Include="..\Vaga.Lumi.Infrastructure\Vaga.Lumi.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Lets WebApplicationFactory<Program> reach the implicit, internal Program type. -->
+    <InternalsVisibleTo Include="Vaga.Lumi.IntegrationTests" />
+  </ItemGroup>
+
+</Project>
