@@ -1,0 +1,175 @@
+# Architecture
+
+How Vaga.Lumi is put together, and what is actually built so far. For the product plan and the
+roadmap, see [PLAN.md](PLAN.md); for the reasoning behind these choices, the ADRs in [adr/](adr).
+
+> **Status.** Phase 0. The structure below exists and is enforced by tests and CI. The business
+> logic that will live inside it — scoring, catalog sync, the pipeline, resume generation — does
+> not exist yet. Anything planned is marked as such.
+
+## The dependency rule
+
+One rule holds the solution together: **dependencies point inward, never outward**.
+
+```mermaid
+flowchart TD
+    subgraph entry ["Entry points"]
+        direction LR
+        Api["Vaga.Lumi.Api<br/>ASP.NET Core · BFF<br/>HTTP, cookies, DTOs"]
+        Worker["Vaga.Lumi.Worker<br/>Worker Service<br/>scheduled jobs"]
+    end
+
+    Infra["Vaga.Lumi.Infrastructure<br/>EF Core · Rebase client · LLM adapters · file storage<br/>implements the ports"]
+    App["Vaga.Lumi.Application<br/>use cases · ports (interfaces) · DTOs<br/>declares what it needs"]
+    Domain["Vaga.Lumi.Domain<br/>entities · value objects · domain rules<br/>zero dependencies, by design"]
+
+    Api --> App
+    Api --> Infra
+    Worker --> App
+    Worker --> Infra
+    Infra --> App
+    App --> Domain
+
+    classDef layer fill:#eef2ff,stroke:#4338ca,stroke-width:1px,color:#1e1b4b
+    classDef core fill:#ecfdf5,stroke:#047857,stroke-width:2px,color:#064e3b
+    class Api,Worker,Infra,App layer
+    class Domain core
+```
+
+`Vaga.Lumi.Domain` has no project references and no package references at all — its `.csproj` is
+deliberately empty. That is what makes the scoring and pipeline rules testable without a database,
+an HTTP server or the Rebase API.
+
+Infrastructure depends on Application, not the other way around. Application declares a port
+(an interface it needs); Infrastructure implements it. So the dependency on an external service
+always points inward through an interface, and replacing the Rebase client, the storage backend or
+the LLM provider never reaches the domain.
+
+**What is forbidden:** `Domain → anything`, `Application → Infrastructure`, `Infrastructure → Api`
+or `Worker`, and `Api ↔ Worker`.
+
+### The rule is enforced, not trusted
+
+[`tests/Vaga.Lumi.ArchitectureTests`](../tests/Vaga.Lumi.ArchitectureTests) asserts every arrow
+above with NetArchTest, and CI fails on a violation naming the offending type. A separate guard
+keeps `Microsoft.EntityFrameworkCore`, `Microsoft.AspNetCore` and `Npgsql` out of the domain —
+in place *before* those packages enter the solution.
+
+Two mechanisms, different reach: MSBuild catches `Domain → Infrastructure` even earlier, because it
+closes a project cycle. The tests cover what MSBuild cannot see, such as `Api → Worker`.
+
+## What each project holds
+
+| Project | Today | Planned |
+| --- | --- | --- |
+| `Vaga.Lumi.Domain` | assembly marker | `Job`, `Profile`, `JobMatch`, `Application`, scoring rules |
+| `Vaga.Lumi.Application` | assembly marker | use cases, ports, DTOs, FluentValidation validators |
+| `Vaga.Lumi.Infrastructure` | assembly marker | `DbContext` + migrations, Rebase HTTP client with Polly, `IFileStorage`, `IChatClient` adapters |
+| `Vaga.Lumi.Api` | health endpoints, `ProblemDetails`, OpenAPI | OAuth session, `/jobs`, `/applications`, `/profile`, rate limiting |
+| `Vaga.Lumi.Worker` | host that starts and stops cleanly | catalog sync at 06:15 and 18:15 BRT, match recalculation, PDF generation |
+| `tests/…UnitTests` | smoke test | scoring, skill normalization, pipeline rules |
+| `tests/…IntegrationTests` | health endpoints via `WebApplicationFactory` | Testcontainers + WireMock, BOLA tests |
+| `tests/…ArchitectureTests` | 6 layer rules | grows with the layers |
+
+## Runtime topology
+
+What `docker compose up -d` actually starts, and — more importantly — what is reachable from where.
+
+```mermaid
+flowchart LR
+    Browser(["Browser"])
+    Rebase(["Rebase Jobs API<br/>external"])
+    Llm(["LLM provider<br/>external, optional"])
+
+    subgraph host ["Host machine"]
+        subgraph net ["compose network — not reachable from outside"]
+            Api["api<br/>:8080"]
+            Worker["worker<br/>no ports"]
+            Db[("db<br/>PostgreSQL 18")]
+            Web["web<br/>Next.js · :3000<br/>planned"]
+        end
+    end
+
+    Browser -->|"127.0.0.1:3000"| Web
+    Browser -->|"127.0.0.1:8080"| Api
+    Web -->|"server-side only"| Api
+    Api --> Db
+    Worker --> Db
+    Worker -.->|"planned"| Rebase
+    Worker -.->|"planned"| Llm
+
+    classDef svc fill:#eef2ff,stroke:#4338ca,stroke-width:1px,color:#1e1b4b
+    classDef data fill:#fff7ed,stroke:#c2410c,stroke-width:1px,color:#431407
+    classDef ext fill:#f1f5f9,stroke:#475569,stroke-width:1px,color:#0f172a
+    classDef soon fill:#f8fafc,stroke:#94a3b8,stroke-width:1px,color:#334155
+    class Api,Worker svc
+    class Db data
+    class Browser,Rebase,Llm ext
+    class Web soon
+```
+
+Three properties this diagram is really about, all verified by the `Container images` job in CI:
+
+- **`db` publishes no port.** It is reachable from the compose network and nowhere else. CI fails if
+  that port ever appears on the host.
+- **`api` publishes `8080` bound to `127.0.0.1`**, not to every interface on the machine.
+- **`worker` publishes nothing.** It only reaches out.
+
+Both .NET services run from chiseled images — no shell, no package manager — as a non-root user
+(`uid 1654`), with a read-only root filesystem and every Linux capability dropped.
+
+The browser never talks to the Rebase API or to an LLM provider. Secrets stay on the server side:
+that is the whole point of the BFF shape, and it is why `web` reaches `api` and nothing else.
+
+## Where secrets live
+
+| Secret | Where it lives | Never |
+| --- | --- | --- |
+| Rebase personal token | encrypted at rest in PostgreSQL (ASP.NET Data Protection) | returned by the API, logged, or in the repo |
+| LLM API key | server configuration (`.env` / `dotnet user-secrets`) | sent to the browser, asked for in the UI |
+| OAuth client secret | server configuration | in the repo |
+| Session | `HttpOnly`, `Secure`, `SameSite=Lax` cookie | in `localStorage` |
+
+The repository contains `.env.example` with placeholders and nothing else. Three layers guard this:
+gitleaks as a pre-commit hook, gitleaks again in CI (the hook only runs in clones that enabled it),
+and GitHub secret scanning with push protection.
+
+## Build and verification
+
+```mermaid
+flowchart LR
+    Dev["commit"] --> Hook["gitleaks<br/>pre-commit"]
+    Hook --> PR["pull request"]
+    PR --> B1["build · test · format"]
+    PR --> B2["gitleaks"]
+    PR --> B3["CodeQL"]
+    PR --> B4["container images<br/>build · boot · probe"]
+    B1 --> Main["main<br/>protected, linear"]
+    B2 --> Main
+    B3 --> Main
+    B4 --> Main
+
+    classDef step fill:#eef2ff,stroke:#4338ca,stroke-width:1px,color:#1e1b4b
+    classDef gate fill:#ecfdf5,stroke:#047857,stroke-width:2px,color:#064e3b
+    class Dev,Hook,PR,B1,B2,B3,B4 step
+    class Main gate
+```
+
+`main` requires a pull request, a branch up to date with it, linear history, and all four checks.
+Force pushes and deletions are blocked. See [adr/0002](adr/0002-build-and-dependency-conventions.md)
+for the build conventions these checks enforce.
+
+## Not here yet
+
+Phase 0 is complete except for the Next.js app. Nothing below exists in the repository today:
+
+- the `web` service and everything in it
+- any entity, `DbContext` or migration
+- the Rebase client, the rate limiter and the outbox
+- the scoring algorithm
+- authentication, the `UserId` query filter and the BOLA tests
+- resume generation and QuestPDF
+
+Two constraints already known for phase 1: a read-only root filesystem means Data Protection keys
+need a writable volume, and `Secure` cookies mean HTTPS — a development certificate or a
+TLS-terminating proxy.
