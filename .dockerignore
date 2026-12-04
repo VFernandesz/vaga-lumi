@@ -1,0 +1,30 @@
+# Keep the build context small and make sure nothing sensitive can reach an image layer.
+
+# Secrets: never part of a build context.
+.env
+.env.*
+*.pfx
+*.pem
+*.key
+**/secrets.json
+
+# Build output
+**/bin/
+**/obj/
+**/TestResults/
+**/coverage/
+
+# Not needed to build or publish the services
+.git/
+.github/
+.githooks/
+.claude/
+.vs/
+.idea/
+docs/
+tests/
+**/node_modules/
+**/.next/
+**/*.user
+**/*.md
+!README.md
