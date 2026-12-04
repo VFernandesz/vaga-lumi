@@ -7,7 +7,8 @@ Self-hosted job-search copilot for developers: syncs remote jobs from the [Rebas
 scores each one against your profile with an explainable match, tracks your applications in a kanban pipeline
 and prepares a tailored resume per job. **Lumi** is the assistant behind the AI-powered actions.
 
-> Status: early development. See [`docs/PLAN.md`](docs/PLAN.md).
+> Status: early development. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for how it is put
+> together and [`docs/PLAN.md`](docs/PLAN.md) for where it is going.
 
 ## Stack
 
