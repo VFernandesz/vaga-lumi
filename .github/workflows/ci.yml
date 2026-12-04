@@ -64,3 +64,64 @@ jobs:
         uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  docker:
+    name: Container images
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Throwaway values for this run only. compose refuses to start without them,
+      # which is the point: there are no defaults for credentials in the repo.
+      - name: Write a disposable .env
+        run: |
+          {
+            echo "POSTGRES_DB=vagalumi"
+            echo "POSTGRES_USER=vagalumi"
+            echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
+            echo "ASPNETCORE_ENVIRONMENT=Development"
+          } > .env
+
+      - name: Build images
+        run: docker compose build
+
+      - name: Start the stack
+        run: docker compose up --detach
+
+      # The chiseled images carry no shell or curl, so the probe runs from the host
+      # against the published loopback port instead of as a container healthcheck.
+      - name: Probe the API health endpoints
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent --show-error http://127.0.0.1:8080/health/live >/dev/null; then
+              echo "live:  $(curl --fail --silent http://127.0.0.1:8080/health/live)"
+              echo "ready: $(curl --fail --silent http://127.0.0.1:8080/health/ready)"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::the API never answered /health/live"
+          exit 1
+
+      - name: Confirm the worker is up and the database is not exposed
+        run: |
+          docker compose ps
+          docker compose logs worker --no-color | grep -F "Worker started"
+          # The database must not be reachable from the host.
+          if curl --silent --max-time 3 telnet://127.0.0.1:5432 2>/dev/null; then
+            echo "::error::the database port is published to the host"
+            exit 1
+          fi
+          echo "database is not published to the host, as intended"
+
+      - name: Dump logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Tear down
+        if: always()
+        run: docker compose down --volumes --remove-orphans
