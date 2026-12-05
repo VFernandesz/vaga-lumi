@@ -1,7 +1,8 @@
 # Architecture
 
 How Vaga.Lumi is put together, and what is actually built so far. For the product plan and the
-roadmap, see [PLAN.md](PLAN.md); for the reasoning behind these choices, the ADRs in [adr/](adr).
+roadmap, see [PLAN.md](PLAN.md); for the reasoning behind these choices, the ADRs in [adr/](adr);
+for the vocabulary used throughout, [GLOSSARY.md](GLOSSARY.md) *(in Portuguese)*.
 
 > **Status.** Phase 0 is complete. The structure below exists and is enforced by tests and CI.
 > The business logic that will live inside it — scoring, catalog sync, the pipeline, resume

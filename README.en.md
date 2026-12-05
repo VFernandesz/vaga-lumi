@@ -77,6 +77,8 @@ type.
 
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) has the full picture: the runtime topology, where
 secrets live, and what each project holds today versus what it will hold.
+[`docs/GLOSSARY.md`](docs/GLOSSARY.md) defines every acronym and term these documents use.
+*(in Portuguese)*
 
 ## Running locally
 

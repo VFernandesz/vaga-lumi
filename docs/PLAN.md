@@ -2,6 +2,8 @@
 
 Dec 4, 2026 · @VFernandes
 
+As siglas e os termos usados aqui estão definidos no [GLOSSARY.md](GLOSSARY.md).
+
 ## Visão geral
 
 Um painel pessoal que importa as vagas da Rebase Jobs, pontua cada uma contra o meu perfil e conduz a candidatura até o fim, sem cadastro manual de vagas. O repositório será público no GitHub e o projeto roda localmente com Docker, sem nuvem por enquanto. Como o código é público, segurança é requisito desde o primeiro commit, não uma fase final.
