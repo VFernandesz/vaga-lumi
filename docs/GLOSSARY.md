@@ -38,10 +38,13 @@ não guarda senha nenhuma, então não há senha para vazar.
 *OpenID Connect.* Uma camada sobre o OAuth 2.0 que padroniza **quem a pessoa é**, num `id_token`
 assinado. OAuth puro dá permissão de acesso; OIDC dá identidade.
 
-> **Atenção, porque o nome engana no nosso caso:** o GitHub **não** implementa OIDC para login de
-> usuário — OAuth apps do GitHub são OAuth 2.0 puro, sem `id_token` e sem documento de descoberta.
-> O `PLAN.md` fala em "sessão OIDC", mas a implementação usa `AddOAuth` com os endpoints do GitHub,
-> não `AddOpenIdConnect`.
+> **Atenção, porque o nome engana:** o GitHub **não** implementa OIDC para login de usuário — OAuth
+> apps do GitHub são OAuth 2.0 puro, sem `id_token` e sem documento de descoberta. Então o login
+> deste projeto usa `AddOAuth` com os endpoints do GitHub, nunca `AddOpenIdConnect`.
+>
+> O `PLAN.md` dizia "login OIDC" e foi corrigido. Onde ele ainda fala em OIDC — no passo de deploy —
+> o termo está certo: o **OIDC do GitHub Actions** existe e serve para autenticar na nuvem sem
+> guardar chave. São dois assuntos sem relação, com o mesmo nome.
 
 ### BFF
 

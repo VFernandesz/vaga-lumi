@@ -4,9 +4,10 @@ How Vaga.Lumi is put together, and what is actually built so far. For the produc
 roadmap, see [PLAN.md](PLAN.md); for the reasoning behind these choices, the ADRs in [adr/](adr);
 for the vocabulary used throughout, [GLOSSARY.md](GLOSSARY.md) *(in Portuguese)*.
 
-> **Status.** Phase 0 is complete. The structure below exists and is enforced by tests and CI.
-> The business logic that will live inside it — scoring, catalog sync, the pipeline, resume
-> generation — does not exist yet. Anything planned is marked as such.
+> **Status.** Phase 0 is complete and phase 1 has started: there is a `DbContext`, a first
+> migration and a readiness probe that actually consults PostgreSQL. Authentication does not exist
+> yet. The business logic — scoring, catalog sync, the pipeline, resume generation — does not either.
+> Anything planned is marked as such.
 
 ## The dependency rule
 
@@ -63,13 +64,13 @@ closes a project cycle. The tests cover what MSBuild cannot see, such as `Api �
 
 | Project | Today | Planned |
 | --- | --- | --- |
-| `Vaga.Lumi.Domain` | assembly marker | `Job`, `Profile`, `JobMatch`, `Application`, scoring rules |
+| `Vaga.Lumi.Domain` | `User` | `Job`, `Profile`, `JobMatch`, `Application`, scoring rules |
 | `Vaga.Lumi.Application` | assembly marker | use cases, ports, DTOs, FluentValidation validators |
-| `Vaga.Lumi.Infrastructure` | assembly marker | `DbContext` + migrations, Rebase HTTP client with Polly, `IFileStorage`, `IChatClient` adapters |
-| `Vaga.Lumi.Api` | health endpoints, `ProblemDetails`, OpenAPI | OAuth session, `/jobs`, `/applications`, `/profile`, rate limiting |
+| `Vaga.Lumi.Infrastructure` | `AppDbContext`, the initial migration, `AddInfrastructure` | Rebase HTTP client with Polly, `IFileStorage`, `IChatClient` adapters |
+| `Vaga.Lumi.Api` | liveness and readiness probes, `ProblemDetails`, forwarded headers, OpenAPI | OAuth session, `/jobs`, `/applications`, `/profile`, rate limiting |
 | `Vaga.Lumi.Worker` | host that starts and stops cleanly | catalog sync at 06:15 and 18:15 BRT, match recalculation, PDF generation |
 | `tests/…UnitTests` | smoke test | scoring, skill normalization, pipeline rules |
-| `tests/…IntegrationTests` | health endpoints via `WebApplicationFactory` | Testcontainers + WireMock, BOLA tests |
+| `tests/…IntegrationTests` | health probes via `WebApplicationFactory`, PostgreSQL via Testcontainers | WireMock, BOLA tests |
 | `tests/…ArchitectureTests` | 6 layer rules | grows with the layers |
 | `web/` | App Router shell, server-side health call, CSP nonce | job list, filters, kanban, profile, shadcn/ui |
 
@@ -132,6 +133,26 @@ and it maps the response onto a closed set of values, so a surprising payload ne
 page. Every response carries a per-request CSP nonce with `strict-dynamic`, set in
 `web/src/proxy.ts`; the `Container images` job asserts the header and the nonce are really there.
 
+## Health probes
+
+Two endpoints with different questions, which is why the probe that existed in phase 0 was removed
+rather than kept:
+
+| Endpoint | Question | Checks | Fails with |
+| --- | --- | --- | --- |
+| `/health/live` | Is the process up and serving? | none, deliberately | — |
+| `/health/ready` | Can it serve traffic? | PostgreSQL, via `AddDbContextCheck` | 503 |
+
+The separation is enforced in code, not by convention. Readiness selects checks tagged `ready`;
+liveness uses a predicate that matches nothing, so registering a check cannot quietly turn the
+liveness probe into a second readiness probe. The earlier `/health/ready` had no checks registered
+and therefore answered `Healthy` with the database down — a probe that lies is worse than no probe,
+and an integration test now asserts the 503 so it cannot regress.
+
+Migrations are not applied at start-up. They are a separate step, because two instances starting
+together would race for the same migration. `AddInfrastructure` does refuse to start without a
+connection string: a service that boots without a database only moves the error to the first request.
+
 ## Where secrets live
 
 | Secret | Where it lives | Never |
@@ -179,15 +200,16 @@ also runs `npm audit --audit-level=low`, matching the `NuGetAudit` threshold on 
 
 ## Not here yet
 
-Phase 0 is complete. Nothing below exists in the repository today:
+Nothing below exists in the repository today:
 
 - any screen beyond the status page: the job list, filters, the kanban and the profile
-- any entity, `DbContext` or migration
+- authentication: the OAuth exchange, the session cookie, the allow-list and antiforgery
+- the `UserId` global query filter and the BOLA tests
+- `ProviderCredential` and `AuditLog`, which arrive with the tasks that write to them
 - the Rebase client, the rate limiter and the outbox
 - the scoring algorithm
-- authentication, the `UserId` query filter and the BOLA tests
 - resume generation and QuestPDF
 
-Two constraints already known for phase 1: a read-only root filesystem means Data Protection keys
-need a writable volume, and `Secure` cookies mean HTTPS — a development certificate or a
-TLS-terminating proxy.
+One constraint still open for phase 1: a read-only root filesystem means the Data Protection key
+ring needs a writable volume. The HTTPS question is settled —
+[adr/0005](adr/0005-no-local-tls.md) records why there is no TLS locally and what that costs.
