@@ -20,11 +20,21 @@ RUN dotnet publish src/Vaga.Lumi.Api/Vaga.Lumi.Api.csproj \
         --no-restore \
         --output /app
 
+# An empty directory to carry into the final image as the mount point for the Data Protection
+# key ring. It exists only so the COPY below can set its owner: the final image is chiseled, with
+# no shell, so mkdir and chown are not available there.
+RUN mkdir -p /keys
+
 # Chiseled: no shell, no package manager, no root. Nothing to pivot to if the app is breached.
 # The minor tag floats on purpose so a rebuild picks up runtime security patches.
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled AS final
 WORKDIR /app
 COPY --from=build /app .
+
+# Docker seeds a fresh named volume from whatever the image holds at the mount point, ownership
+# included. Without this the volume would be created root-owned, and the non-root process would
+# fail to write its first key — at the moment the first user saves a token, not at start-up.
+COPY --from=build --chown=$APP_UID:$APP_UID /keys /keys
 
 # APP_UID is defined by the chiseled base image (non-root).
 USER $APP_UID

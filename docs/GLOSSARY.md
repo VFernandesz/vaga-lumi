@@ -15,7 +15,7 @@ algum lugar; se não está aqui e você topou com ele, é lacuna desta página �
 | **Navegador e conteúdo externo** | [CSP](#csp) · [nonce](#nonce) · [strict-dynamic](#strict-dynamic) · [XSS](#xss) · [Sanitização](#sanitização) · [SSRF](#ssrf) · [HSTS](#hsts) · [NEXT_PUBLIC_](#next_public_) |
 | **Observabilidade e erros** | [Serilog](#serilog) · [Log estruturado](#log-estruturado) · [Mascaramento](#mascaramento) · [ProblemDetails](#problemdetails) · [Liveness e readiness](#liveness-e-readiness) |
 | **Banco e persistência** | [EF Core](#ef-core) · [Npgsql](#npgsql) · [Migration](#migration) · [Upsert](#upsert) · [Idempotência](#idempotência) · [Outbox](#outbox) · [jsonb e índice GIN](#jsonb-e-índice-gin) · [Testcontainers](#testcontainers) |
-| **Integração com a Rebase** | [Rebase Jobs](#rebase-jobs) · [slug](#slug) · [Rate limit e token bucket](#rate-limit-e-token-bucket) · [Polly](#polly) · [WireMock](#wiremock) |
+| **Integração com a Rebase** | [Rebase Jobs](#rebase-jobs) · [slug](#slug) · [Rate limit e token bucket](#rate-limit-e-token-bucket) · [Polly](#polly) · [401 e 403 na Rebase](#401-e-403-na-rebase) · [Sonda de token](#sonda-de-token) · [WireMock](#wiremock) |
 | **LLM** | [LLM](#llm) · [Lumi](#lumi) · [IChatClient](#ichatclient) · [Prompt injection](#prompt-injection) · [Saída estruturada](#saída-estruturada) · [Ollama](#ollama) · [QuestPDF](#questpdf) |
 | **Build, CI e containers** | [CPM](#cpm) · [Lockfile e locked-mode](#lockfile-e-locked-mode) · [NetArchTest](#netarchtest) · [CodeQL](#codeql) · [gitleaks](#gitleaks) · [Trivy](#trivy) · [Fixar por SHA](#fixar-por-sha) · [Chiseled](#chiseled) · [Hangfire](#hangfire) |
 | **Cuidado** | [Nomes que confundem neste projeto](#nomes-que-confundem-neste-projeto) |
@@ -106,10 +106,15 @@ Biblioteca do ASP.NET Core que cifra e decifra dados, gerenciando as chaves. É 
 [token da Rebase](#rebase-jobs) antes de gravar no banco.
 
 O payload cifrado carrega o identificador da chave, então rotação de chave não quebra o que já
-estava gravado. Duas consequências operacionais registradas no projeto: as chaves precisam de um
-volume gravável (o sistema de arquivos dos containers é somente leitura), e no disco elas ficam
-em XML **não** cifrado — ou seja, "token cifrado em repouso" protege contra dump do banco e
-backup vazado, não contra quem lê o volume de chaves.
+estava gravado. Duas consequências operacionais, registradas em
+[adr/0006](adr/0006-third-party-tokens-at-rest.md):
+
+- As chaves precisam de um **volume gravável** (`dpkeys`), porque o sistema de arquivos dos
+  containers é somente leitura. O detalhe que custa caro: se esse volume não for gravável pelo
+  usuário não-root do container, a aplicação **sobe e se declara saudável**, cai para uma chave
+  em memória e todo token gravado naquela execução fica ilegível no próximo reinício.
+- No disco, as chaves ficam em XML **não** cifrado. Ou seja: "token cifrado em repouso" protege
+  contra dump do banco e backup vazado, **não** contra quem já tem a máquina.
 
 ---
 
@@ -385,6 +390,28 @@ Biblioteca .NET de resiliência. Três políticas usadas aqui:
 
 Só para 5xx e falha de rede. Um 401 não é tentado de novo: token inválido não melhora com
 insistência.
+
+### 401 e 403 na Rebase
+
+Os dois parecem "token recusado" e significam coisas diferentes. A distinção vale uma entrada
+porque tratá-los igual manda a pessoa trocar um token que funciona:
+
+| Código | O que é | O que fazer |
+| --- | --- | --- |
+| **401** | Token ausente, inválido ou revogado | Gerar um token novo |
+| **403** | Token **válido**, mas a conta não tem acesso ao catálogo pela API | Ajustar a conta (em geral, voltar a aceitar os e-mails "Novidades"). A documentação diz que gerar outro token **não** resolve |
+
+Por isso um 403 não marca a credencial como inválida, e um 429 ou 5xx não diz nada sobre o token.
+
+### Sonda de token
+
+Uma chamada de leitura, pequena e barata, feita só para descobrir se um token funciona. Aqui é
+`GET /api/v1/eu/skills`.
+
+Não pode ser o `/meta`, que é a rota que o plano pedia originalmente: o `/meta` responde **sem
+token**, então ele devolveria 200 para um token expirado, para uma string qualquer e para nenhum
+token — validando nada. A Rebase não tem rota de *introspection* (uma rota cuja única função é
+dizer "este token é de quem e vale até quando"), então a sonda tem de ser uma rota de verdade.
 
 ### WireMock
 

@@ -119,7 +119,12 @@ public sealed class AppDbContext : DbContext
 
         foreach (var entry in ChangeTracker.Entries<IUserOwned>())
         {
-            if (entry.State is not (EntityState.Added or EntityState.Modified))
+            // Deleted is included for a reason the query filter does not cover. Loading a row
+            // before deleting it goes through the filter, so it is always the caller's own. But the
+            // common shortcut — attaching a stub by id and marking it Deleted — never queries, so
+            // the filter never runs and the delete would reach another user's row. A stub carries
+            // UserId = Guid.Empty, so the check below refuses it.
+            if (entry.State is not (EntityState.Added or EntityState.Modified or EntityState.Deleted))
             {
                 continue;
             }
@@ -127,14 +132,14 @@ public sealed class AppDbContext : DbContext
             if (owner is null)
             {
                 throw new InvalidOperationException(
-                    $"Cannot write {entry.Entity.GetType().Name} without an authenticated user.");
+                    $"Cannot change {entry.Entity.GetType().Name} without an authenticated user.");
             }
 
             if (entry.Entity.UserId != owner)
             {
                 // The message names no id: the offending value belongs to another user.
                 throw new InvalidOperationException(
-                    $"Cannot write a {entry.Entity.GetType().Name} that belongs to another user.");
+                    $"Cannot change a {entry.Entity.GetType().Name} that belongs to another user.");
             }
         }
     }

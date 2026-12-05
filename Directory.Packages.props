@@ -26,6 +26,24 @@
     10.0.* for the same reason the Microsoft.* packages do. Design is design-time only and is
     referenced with PrivateAssets, so it never ships in the runtime output.
   -->
+  <!--
+    Data Protection encrypts the third-party tokens at rest (security rule 2). It is first-party, it
+    is already how ASP.NET Core protects cookies, and it versions the key in the payload, so a key
+    rotation does not strand the rows written before it. Infrastructure is a plain class library, not
+    a web project, so the package reference is needed: it is not in the shared framework here.
+  -->
+  <ItemGroup Label="Security">
+    <PackageVersion Include="Microsoft.AspNetCore.DataProtection" Version="10.0.15" />
+  </ItemGroup>
+
+  <!--
+    IHttpClientFactory, for the typed client that probes the Rebase API. It gives the pooled handler
+    with a bounded lifetime; hand-rolling an HttpClient is how socket exhaustion and stale DNS get in.
+  -->
+  <ItemGroup Label="HTTP">
+    <PackageVersion Include="Microsoft.Extensions.Http" Version="10.0.15" />
+  </ItemGroup>
+
   <ItemGroup Label="Persistence">
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15" />
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
@@ -41,6 +59,11 @@
       neither the global query filter, nor jsonb, nor an index, which is exactly what needs testing.
     -->
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
+    <!--
+      A stub of the Rebase API for the integration tests. Named in the plan for exactly this. Its
+      versioning is its own, independent of the .NET line, so 2.35.0 is current and not stale.
+    -->
+    <PackageVersion Include="WireMock.Net" Version="2.35.0" />
     <PackageVersion Include="xunit.v3" Version="4.0.4" />
   </ItemGroup>
 
