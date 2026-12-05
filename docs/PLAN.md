@@ -202,7 +202,8 @@ A API é versionada em `/api/v1`, publica o OpenAPI e exige sessão em todas as 
 
 | Método e rota | O que faz | Observações de segurança |
 | --- | --- | --- |
-| `GET /health/live`, `/health/ready` | Saúde para o balanceador | Sem dados internos na resposta |
+| `GET /health/live` | Processo de pé e servindo | Sem dados internos na resposta |
+| `GET /health/ready` (Fase 1) | Pronto para receber tráfego: checa o PostgreSQL | Só entra com um check de verdade; sonda sem check mente por omissão |
 | `GET /auth/login`, `POST /auth/logout`, `GET /auth/me` | Sessão OIDC | Logout exige antiforgery |
 | `PUT /me/credentials/rebase` | Salva ou troca o token da Rebase | Só escrita; valida o token em `/meta` antes de cifrar e gravar |
 | `DELETE /me/credentials/rebase` | Remove o token | Registrado no `AuditLog` |
