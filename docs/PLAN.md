@@ -143,7 +143,7 @@ O código é público, então a segurança não pode depender de segredo no cód
 
 - Login com GitHub (OAuth) no ASP.NET Core; sem senha própria, então não há senha para vazar.
 - Lista de e-mails permitidos no MVP: qualquer outra conta recebe 403, mesmo autenticada.
-- Padrão BFF: o back-end .NET guarda a sessão em cookie `HttpOnly; Secure; SameSite=Lax`, e o Next.js nunca manipula tokens. Front e API no mesmo site (por exemplo `app.` e `api.` do mesmo domínio).
+- Padrão BFF: o back-end .NET guarda a sessão em cookie `HttpOnly; Secure; SameSite=Lax`, e o Next.js nunca manipula tokens. O navegador alcança uma única origem, o `web`; o que vai para `/api/*` é repassado ao `api` dentro da rede do Compose, então não há CORS ([ADR 0004](adr/0004-session-shape-and-single-origin.md)).
 - Antiforgery do ASP.NET Core em toda requisição que altera estado.
 - Sessão com expiração deslizante curta e logout que invalida no servidor.
 
