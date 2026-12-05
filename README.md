@@ -78,6 +78,7 @@ falha apontando o tipo culpado.
 
 O [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) tem o quadro completo — topologia de execução,
 onde ficam os segredos, e o que cada projeto contém hoje contra o que vai conter. *(em inglês)*
+O [`docs/GLOSSARY.md`](docs/GLOSSARY.md) define cada sigla e termo usado nestes documentos.
 
 ## Rodando localmente
 

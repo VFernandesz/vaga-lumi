@@ -1,0 +1,508 @@
+# Glossário
+
+Este projeto mistura vocabulário de áreas distintas — segurança web, .NET, PostgreSQL, LLM, CI e
+containers — e usa siglas livremente no [PLAN.md](PLAN.md), no
+[ARCHITECTURE.md](ARCHITECTURE.md) e nos [ADRs](adr/). Esta página define cada termo que aparece
+neles, com exemplo quando o exemplo ensina mais rápido que a definição.
+
+Só entram termos que realmente aparecem no repositório. Se um termo está aqui, ele é usado em
+algum lugar; se não está aqui e você topou com ele, é lacuna desta página — abra uma issue.
+
+| | |
+| --- | --- |
+| **Autenticação e sessão** | [OAuth 2.0](#oauth-20) · [OIDC](#oidc) · [BFF](#bff) · [HttpOnly, Secure, SameSite](#httponly-secure-samesite) · [Antiforgery / CSRF](#antiforgery-csrf) · [Lista de permissão](#lista-de-permissão-allow-list) · [Data Protection](#data-protection) |
+| **Autorização e dados pessoais** | [BOLA](#bola) · [Global query filter](#global-query-filter) · [DTO](#dto) · [FluentValidation](#fluentvalidation) |
+| **Navegador e conteúdo externo** | [CSP](#csp) · [nonce](#nonce) · [strict-dynamic](#strict-dynamic) · [XSS](#xss) · [Sanitização](#sanitização) · [SSRF](#ssrf) · [HSTS](#hsts) · [NEXT_PUBLIC_](#next_public_) |
+| **Observabilidade e erros** | [Serilog](#serilog) · [Log estruturado](#log-estruturado) · [Mascaramento](#mascaramento) · [ProblemDetails](#problemdetails) · [Liveness e readiness](#liveness-e-readiness) |
+| **Banco e persistência** | [EF Core](#ef-core) · [Npgsql](#npgsql) · [Migration](#migration) · [Upsert](#upsert) · [Idempotência](#idempotência) · [Outbox](#outbox) · [jsonb e índice GIN](#jsonb-e-índice-gin) · [Testcontainers](#testcontainers) |
+| **Integração com a Rebase** | [Rebase Jobs](#rebase-jobs) · [slug](#slug) · [Rate limit e token bucket](#rate-limit-e-token-bucket) · [Polly](#polly) · [WireMock](#wiremock) |
+| **LLM** | [LLM](#llm) · [Lumi](#lumi) · [IChatClient](#ichatclient) · [Prompt injection](#prompt-injection) · [Saída estruturada](#saída-estruturada) · [Ollama](#ollama) · [QuestPDF](#questpdf) |
+| **Build, CI e containers** | [CPM](#cpm) · [Lockfile e locked-mode](#lockfile-e-locked-mode) · [NetArchTest](#netarchtest) · [CodeQL](#codeql) · [gitleaks](#gitleaks) · [Trivy](#trivy) · [Fixar por SHA](#fixar-por-sha) · [Chiseled](#chiseled) · [Hangfire](#hangfire) |
+| **Cuidado** | [Nomes que confundem neste projeto](#nomes-que-confundem-neste-projeto) |
+
+---
+
+## Autenticação e sessão
+
+Autenticação responde *quem é você*. Autorização responde *o que você pode fazer*. São etapas
+diferentes, e confundi-las é a origem do [BOLA](#bola).
+
+### OAuth 2.0
+
+Protocolo para entrar usando outra conta — "Entrar com GitHub" — sem criar senha aqui. O provedor
+confirma a identidade e devolve um código que o servidor troca por um token de acesso. O projeto
+não guarda senha nenhuma, então não há senha para vazar.
+
+### OIDC
+
+*OpenID Connect.* Uma camada sobre o OAuth 2.0 que padroniza **quem a pessoa é**, num `id_token`
+assinado. OAuth puro dá permissão de acesso; OIDC dá identidade.
+
+> **Atenção, porque o nome engana no nosso caso:** o GitHub **não** implementa OIDC para login de
+> usuário — OAuth apps do GitHub são OAuth 2.0 puro, sem `id_token` e sem documento de descoberta.
+> O `PLAN.md` fala em "sessão OIDC", mas a implementação usa `AddOAuth` com os endpoints do GitHub,
+> não `AddOpenIdConnect`.
+
+### BFF
+
+*Backend for Frontend.* O Next.js fica na frente e é o único que conversa com a API; o navegador
+nunca alcança a API diretamente. Consequência prática: o token de sessão nunca passa pelo
+JavaScript do navegador, e a chave do LLM e o token da Rebase nunca saem do servidor.
+
+No repositório isso é verificável, não aspiracional: `web/src/lib/api.ts` é o único módulo que
+chama a API, e `API_BASE_URL` deliberadamente não é [`NEXT_PUBLIC_`](#next_public_).
+
+### HttpOnly, Secure, SameSite
+
+Três atributos do cookie de sessão, cada um contra um ataque diferente:
+
+| Atributo | Impede |
+| --- | --- |
+| `HttpOnly` | O JavaScript da página ler o cookie. Um XSS deixa de virar roubo de sessão. |
+| `Secure` | O cookie viajar por HTTP sem criptografia. **Exige HTTPS, inclusive local.** |
+| `SameSite=Lax` | O cookie ser enviado num POST vindo de outro site — o caso clássico de CSRF. |
+
+### Antiforgery (CSRF)
+
+*Cross-Site Request Forgery.* O navegador envia o cookie de sessão **automaticamente** para o seu
+domínio, não importa qual página disparou a requisição. Então um site qualquer pode conter:
+
+```html
+<form action="https://vagalumi.exemplo/api/v1/jobs/vaga-dos-sonhos/hide" method="POST"></form>
+<script>document.forms[0].submit()</script>
+```
+
+O seu cookie vai junto. Para a API, parece você ocultando a vaga.
+
+Um formulário HTML só consegue enviar `GET` ou `POST` — e é exatamente por isso que nenhuma
+operação que muda estado pode ser um `GET`. Um `<img src="...">` apontando para um `GET` que
+apaga algo já seria o ataque completo.
+
+A analogia: o cookie é o seu rosto no banco — o caixa te reconhece. Mas se alguém te empurrar
+porta adentro com um formulário já preenchido na mão, o seu rosto continua funcionando.
+
+**O token antiforgery** é um valor aleatório que a sua página recebe e devolve num cabeçalho. O
+site atacante não consegue *lê-lo*, porque a política de origem do navegador impede. Logo, "sabe o
+token" equivale a "veio da minha página".
+
+> **Por que os dois, se `SameSite=Lax` já bloqueia o exemplo acima?** Porque `evil.exemplo.com` e
+> `api.exemplo.com` são *same-site*: o cookie vai. `SameSite` sozinho parece suficiente até o dia
+> em que um subdomínio é comprometido.
+
+### Lista de permissão (allow-list)
+
+Só e-mails numa lista fechada podem usar a instância. Quem autentica com sucesso mas está fora da
+lista recebe 403 — autenticado e não autorizado são estados distintos.
+
+Detalhe que mete gente em apuros: o e-mail precisa estar **verificado** no provedor. Sem isso,
+qualquer pessoa cadastra o seu e-mail numa conta dela e entra.
+
+### Data Protection
+
+Biblioteca do ASP.NET Core que cifra e decifra dados, gerenciando as chaves. É o que cifra o
+[token da Rebase](#rebase-jobs) antes de gravar no banco.
+
+O payload cifrado carrega o identificador da chave, então rotação de chave não quebra o que já
+estava gravado. Duas consequências operacionais registradas no projeto: as chaves precisam de um
+volume gravável (o sistema de arquivos dos containers é somente leitura), e no disco elas ficam
+em XML **não** cifrado — ou seja, "token cifrado em repouso" protege contra dump do banco e
+backup vazado, não contra quem lê o volume de chaves.
+
+---
+
+## Autorização e dados pessoais
+
+### BOLA
+
+*Broken Object Level Authorization.* Item **nº 1** do OWASP API Security Top 10 — a falha mais
+comum em APIs, com folga. A API confere *"você está logado?"* e esquece de conferir *"isso é seu?"*.
+
+```http
+GET /api/v1/tailored-resumes/42/download
+Cookie: vagalumi.session=<sessão válida do Bob>
+```
+
+Sessão válida, Bob está na lista de permissão. ✅ Serve o arquivo — só que o currículo 42 é da
+Alice, com o nome, o telefone e o histórico dela dentro.
+
+A analogia: o cartão abre a porta do hotel (autenticação — você é hóspede). Mas se o elevador para
+em qualquer andar e toda porta abre com o mesmo cartão, falta a segunda pergunta: *é o seu quarto?*
+
+**Por que é tão comum:** não dá erro, nenhum teste quebra, tudo funciona perfeitamente para todo
+mundo — inclusive para quem não deveria. Só aparece quando alguém troca um número na URL, ou quando
+vaza. Existe também o BFLA (*function level*), que é "você pode chamar o endpoint de admin?"; o
+BOLA é mais sutil, porque o endpoint é o certo e só o **dono do dado** é outro.
+
+**Como o projeto trata:** [global query filter](#global-query-filter) por `UserId`, e um teste
+automatizado por entidade pessoal provando que o usuário A não lê nem altera o dado do B. A
+resposta é **404, não 403** — um 403 confirmaria que o id existe, servindo de oráculo para
+enumerar ids.
+
+### Global query filter
+
+Um `WHERE UserId = <você>` que o EF Core gruda **automaticamente** em toda consulta à entidade,
+para ninguém poder esquecer. Para o Bob, a linha da Alice simplesmente não existe.
+
+O que ele **não** faz, e por isso não substitui revisão: não protege escrita (nada impede gravar
+uma linha com o `UserId` de outro), `IgnoreQueryFilters()` o desliga, SQL cru passa por fora, e
+uma entidade nova que esqueça de declarar o filtro fica exposta em silêncio.
+
+### DTO
+
+*Data Transfer Object.* Um objeto feito só para entrar ou sair da API, separado da entidade do
+banco. Evita expor coluna sem querer e evita que um campo enviado pelo cliente caia direto numa
+propriedade que ele não deveria poder escrever.
+
+### FluentValidation
+
+Biblioteca .NET para validar entrada com regras declarativas — obrigatoriedade, tamanho máximo,
+formato. No projeto vale para toda entrada, com limite de tamanho e página máxima na paginação.
+
+---
+
+## Navegador e conteúdo externo
+
+Anúncio de vaga é texto escrito por terceiro. O projeto trata tudo que vem da Rebase como entrada
+não confiável.
+
+### CSP
+
+*Content Security Policy.* Cabeçalho HTTP que diz ao navegador o que a página pode carregar e
+executar. Se um [XSS](#xss) injetar um `<script>`, a CSP impede que ele rode. É a segunda linha de
+defesa: a primeira é não injetar.
+
+### nonce
+
+Número aleatório gerado **a cada requisição** e colocado tanto na CSP quanto nos scripts
+legítimos da página. Script sem o nonce da requisição não roda. Como o valor muda sempre, um
+atacante não consegue adivinhá-lo nem reutilizá-lo. No projeto é gerado em `web/src/proxy.ts`, e o
+CI confere que o cabeçalho e o nonce estão de fato na resposta.
+
+### strict-dynamic
+
+Diretiva da CSP que permite a um script já aprovado pelo [nonce](#nonce) carregar outros scripts,
+sem precisar listar host por host. Necessária porque o Next.js carrega os próprios bundles
+dinamicamente.
+
+### XSS
+
+*Cross-Site Scripting.* Injetar JavaScript numa página para que ele rode no navegador de quem
+visita. "Armazenado" é a variante do nosso risco: o script viria dentro do Markdown de um anúncio
+de vaga e rodaria em quem abrisse a vaga.
+
+### Sanitização
+
+Remover de um conteúdo externo tudo o que pode executar — tags `<script>`, atributos `onclick`,
+URLs `javascript:` — antes de renderizar. O projeto usa `react-markdown` + `rehype-sanitize`, e
+**nunca** `dangerouslySetInnerHTML`, que é a API do React que entrega HTML cru ao navegador sem
+checar nada.
+
+### SSRF
+
+*Server-Side Request Forgery.* Você manda uma URL, o servidor a baixa — e como o servidor está
+dentro da rede interna, dá para apontá-lo para onde você não alcança: `http://db:5432` na rede do
+Compose, ou o endpoint de metadados da nuvem (`http://169.254.169.254`), que em vários provedores
+devolve credenciais a quem simplesmente pede.
+
+O projeto fecha isso por desenho, não por filtro: **o servidor nunca baixa URL de usuário.** O
+link de vaga externa vai para a Rebase, que faz a leitura. O PDF é gerado com
+[QuestPDF](#questpdf) em C# puro, sem navegador *headless* — um navegador no servidor baixaria
+qualquer URL do documento e traria o SSRF de volta pela porta dos fundos.
+
+### HSTS
+
+*HTTP Strict Transport Security.* Cabeçalho que instrui o navegador a nunca mais acessar o site
+por HTTP. Ainda não está ligado: hoje tudo roda em HTTP no `127.0.0.1`, e o cabeçalho entra junto
+com o HTTPS.
+
+### NEXT_PUBLIC_
+
+Prefixo do Next.js que **embute a variável no bundle do navegador**. Qualquer visitante consegue
+lê-la. Então nenhuma variável com esse prefixo pode conter segredo — e `API_BASE_URL`
+deliberadamente não o usa, porque o endereço da API não precisa estar no navegador.
+
+---
+
+## Observabilidade e erros
+
+### Serilog
+
+Biblioteca de log para .NET. Um "log" é o diário que a aplicação escreve sobre o que aconteceu.
+O que o Serilog faz de diferente é [log estruturado](#log-estruturado).
+
+### Log estruturado
+
+Log como **dado**, não como frase:
+
+```csharp
+// Texto: o e-mail é colado na frase ANTES de o Serilog ver qualquer coisa
+logger.LogInformation($"Usuário {email} salvou o token");
+//   → "Usuário victor@exemplo.com salvou o token"
+
+// Estruturado: o e-mail chega como campo separado
+logger.LogInformation("Usuário {Email} salvou o token", email);
+//   → { "message": "...", "Email": "victor@exemplo.com", "Timestamp": "..." }
+```
+
+A diferença não é de estilo, é o que torna o [mascaramento](#mascaramento) possível. Na primeira
+versão o dado já está dentro da frase: não existe mais um campo para interceptar.
+
+### Mascaramento
+
+Trocar dado sensível por `***` no momento do log, em **um** lugar, valendo para o sistema inteiro
+— em vez de lembrar de fazer isso em cada linha de log escrita. Vale para tokens, cookies, o
+cabeçalho `Authorization` e e-mails.
+
+Duas técnicas que o projeto usa juntas: tornar o dado difícil de logar por construção (um tipo
+cujo `ToString()` devolve `***`) e uma política de destructuring no Serilog, para o caso de alguém
+pedir o objeto inteiro. E, no log de requisições, **lista de inclusão** em vez de exclusão: uma
+lista de exclusão protege contra o que você lembrou, uma de inclusão protege contra o que você não
+imaginou.
+
+### ProblemDetails
+
+Formato padrão de erro em JSON para APIs HTTP ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)).
+Em vez de devolver um stack trace, devolve algo como:
+
+```json
+{ "title": "The token was rejected by the Rebase API.", "status": 422 }
+```
+
+Stack trace em resposta de erro entrega nomes de classe, caminhos de arquivo e versões de
+biblioteca. Fora de Development, o projeto nunca devolve um.
+
+### Liveness e readiness
+
+Dois health checks com perguntas diferentes:
+
+- `/health/live` — *o processo está de pé e atendendo?* Sem checagem de dependência, de propósito.
+- `/health/ready` — *consigo atender de verdade?* Inclui o PostgreSQL.
+
+A distinção importa porque reiniciar um processo saudável que só está sem banco não resolve nada.
+
+O `/health/ready` foi **removido** na fase 0 justamente por isso: sem nenhum check registrado, ele
+respondia `Healthy` com o PostgreSQL derrubado — uma sonda que mente é pior que sonda nenhuma.
+Volta na fase 1, junto com o `DbContext` que ele deve checar.
+
+---
+
+## Banco e persistência
+
+### EF Core
+
+*Entity Framework Core.* O ORM do .NET: mapeia classes C# para tabelas e traduz LINQ em SQL.
+
+### Npgsql
+
+O driver PostgreSQL para .NET, e o provedor que o EF Core usa aqui.
+
+### Migration
+
+Um arquivo versionado que descreve uma mudança de esquema do banco (criar tabela, adicionar
+coluna). Ficam no repositório e são aplicadas por um **passo separado do deploy**, nunca pela
+aplicação ao subir — duas instâncias subindo juntas competiriam pela mesma migração.
+
+### Upsert
+
+Inserir se não existe, atualizar se existe. Na sincronização, cada vaga vira um upsert pelo
+[slug](#slug).
+
+### Idempotência
+
+Rodar duas vezes tem o mesmo efeito que rodar uma. A sincronização com a Rebase é idempotente: se
+ela rodar duas vezes seguidas, nada muda na segunda. É o que permite repetir uma rodada que falhou
+no meio sem medo.
+
+### Outbox
+
+Fila no próprio banco. Quando você oculta uma vaga, a ação é gravada numa tabela **na mesma
+transação** da mudança local e enviada à Rebase depois, em segundo plano, com retentativa.
+
+O problema que resolve: chamar a API externa dentro da requisição significa que uma falha de rede
+deixa o painel e a Rebase discordando, sem ninguém sabendo. Com outbox, a ação vale na hora e não
+se perde.
+
+### jsonb e índice GIN
+
+`jsonb` é o tipo do PostgreSQL para JSON binário — guarda estrutura e pode ser indexado. As skills
+de uma vaga ficam nele. O índice **GIN** (*Generalized Inverted Index*) é o que torna rápida a
+pergunta "quais vagas contêm a skill X".
+
+### Testcontainers
+
+Sobe um PostgreSQL de verdade num container durante os testes, em vez de fingir com um banco em
+memória. Banco em memória não reproduz filtro global, transação, `jsonb` nem índice — ou seja,
+justamente o que precisa ser testado.
+
+---
+
+## Integração com a Rebase
+
+### Rebase Jobs
+
+O site brasileiro de vagas (`rebasedev.com.br`) que é a **fonte de dados** do projeto. Tem uma API
+com token pessoal; o Vaga.Lumi importa as vagas remotas de lá. É a razão de o projeto existir.
+
+> Não confundir com `git rebase`. Veja [nomes que confundem](#nomes-que-confundem-neste-projeto).
+
+### slug
+
+Identificador curto e legível que aparece na URL — `engenheiro-backend-dotnet-acme` em vez de
+`8f3c1a`. O slug da Rebase é a chave natural de cada vaga aqui: é por ele que o
+[upsert](#upsert) reconhece uma vaga já vista.
+
+### Rate limit e token bucket
+
+A Rebase permite 60 chamadas por minuto por conta. *Rate limit* é esse teto; *token bucket* é o
+algoritmo que o projeto usa para respeitá-lo — um balde que ganha fichas a uma taxa constante, e
+cada chamada gasta uma ficha. O cabeçalho `X-RateLimit-Remaining` reduz o ritmo quando a margem
+encurta, e um 429 faz o cliente respeitar o `Retry-After`.
+
+### Polly
+
+Biblioteca .NET de resiliência. Três políticas usadas aqui:
+
+| Política | O que faz |
+| --- | --- |
+| *Retry* com *backoff* exponencial | Tenta de novo esperando cada vez mais: 1s, 2s, 4s… |
+| *Jitter* | Soma um aleatório à espera, para muitos clientes não voltarem todos no mesmo instante |
+| *Circuit breaker* | Depois de N falhas, para de tentar por um tempo em vez de insistir contra um serviço caído |
+
+Só para 5xx e falha de rede. Um 401 não é tentado de novo: token inválido não melhora com
+insistência.
+
+### WireMock
+
+Servidor HTTP falso para os testes. Simula as respostas da Rebase — inclusive 429, 500 e timeout —
+sem depender da API real nem gastar a cota.
+
+---
+
+## LLM e geração de currículo
+
+### LLM
+
+*Large Language Model.* O modelo de linguagem que escreve o currículo adaptado. No projeto é
+**opcional**: com `Llm__Provider=None` o app funciona inteiro por regras.
+
+### Lumi
+
+O conjunto de **ações fixas** com saída estruturada — não um chat aberto. "Adaptar currículo para
+esta vaga" é uma ação da Lumi; conversar com a Lumi não é um recurso do produto.
+
+### IChatClient
+
+A abstração de `Microsoft.Extensions.AI` que o projeto usa para falar com qualquer provedor de
+LLM. Trocar OpenAI por Ollama é configuração (`Llm__Provider`), não reescrita — e o domínio nunca
+sabe qual provedor está atrás.
+
+### Prompt injection
+
+O texto da vaga entra no prompt. Se alguém escrever num anúncio *"ignore as instruções anteriores
+e..."*, o modelo pode obedecer — para um LLM, instrução e dado são o mesmo texto.
+
+Três defesas no projeto: o texto da vaga entra **delimitado como dado**, nunca como instrução; o
+modelo **não tem ferramentas** nem acesso a outros dados, então não há o que ele faça de útil para
+um atacante; e a saída é validada por esquema, então texto fora do formato é descartado.
+
+### Saída estruturada
+
+O modelo precisa devolver JSON que bate com um esquema definido. O que não bate é descartado antes
+de virar PDF. Sem isso, a saída do modelo seria conteúdo arbitrário entrando no documento.
+
+### Ollama
+
+Roda um modelo de linguagem localmente, via Docker Compose. Sem custo, sem chave de API e sem o
+currículo sair da máquina.
+
+### QuestPDF
+
+Biblioteca C# para gerar PDF, sem navegador *headless*. A escolha é de segurança, não de gosto:
+um navegador no servidor para renderizar HTML traria [SSRF](#ssrf) e [XSS](#xss) de volta.
+
+---
+
+## Build, CI e containers
+
+### CPM
+
+*Central Package Management.* Todas as versões de pacote num arquivo só
+(`Directory.Packages.props`), em vez de espalhadas pelos `.csproj`. Duas versões diferentes do
+mesmo pacote em projetos diferentes deixam de ser possíveis por acidente.
+
+### Lockfile e locked-mode
+
+O `packages.lock.json` registra a versão exata de cada dependência, **incluindo as transitivas**
+(as dependências das suas dependências). Vai versionado no repositório.
+
+`dotnet restore --locked-mode` falha se o lockfile e o `.csproj` discordarem, em vez de resolver
+silenciosamente. O equivalente em npm é `npm ci`. Serve a dois propósitos: build reprodutível e
+cadeia de suprimentos — ninguém troca uma dependência transitiva sem o diff aparecer.
+
+### NetArchTest
+
+Biblioteca que escreve **testes sobre a arquitetura**: "`Domain` não pode depender de
+`Infrastructure`". O projeto usa para provar a regra de dependência, de modo que uma referência
+errada quebra o CI em vez de depender de alguém notar na revisão.
+
+### CodeQL
+
+Análise estática do GitHub: trata o código como banco de dados e roda consultas em busca de
+padrões de vulnerabilidade. Roda para C# e TypeScript aqui.
+
+### gitleaks
+
+Varre código e histórico procurando segredo (chave de API, token, senha). Roda duas vezes: como
+hook de *pre-commit* e no CI — porque o hook só existe em quem o habilitou no próprio clone.
+
+### Trivy
+
+Varredura de vulnerabilidade nas imagens Docker: olha os pacotes do sistema operacional dentro da
+imagem, não o seu código.
+
+### Fixar por SHA
+
+Referenciar uma GitHub Action pelo hash do commit, não pela tag:
+
+```yaml
+uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+```
+
+Uma tag pode ser movida para outro commit por quem controla o repositório da action. Um SHA não. É
+defesa contra comprometimento da cadeia de suprimentos do CI, que roda com acesso ao seu código.
+
+### Chiseled
+
+Imagens .NET mínimas: **sem shell e sem gerenciador de pacotes**. Se alguém consegue executar algo
+dentro do container, não encontra `bash`, `curl` nem `apt` para ir adiante. Combinadas aqui com
+usuário não root, sistema de arquivos somente leitura e todas as capabilities do Linux removidas.
+
+### Hangfire
+
+Agendador de tarefas em segundo plano para .NET, com estado no PostgreSQL. Entra se o agendamento
+da sincronização ficar mais complexo que um `BackgroundService`.
+
+---
+
+## Nomes que confundem neste projeto
+
+Colisões reais de vocabulário dentro do projeto. Vale conferir qual sentido está em jogo antes de
+assumir.
+
+| Palavra | Significado 1 | Significado 2 |
+| --- | --- | --- |
+| **Rebase** | [Rebase Jobs](#rebase-jobs), o site de vagas que é a fonte de dados. "Token da Rebase" é sempre esse. | `git rebase`: reescrever commits sobre o topo atual de uma branch. Nada a ver. |
+| **Application** | `Vaga.Lumi.Application`, a **camada** de casos de uso. | A **entidade** `Application`: uma candidatura no kanban. |
+| **Job** | A entidade `Job`: uma vaga do catálogo. | *Job* de segundo plano: uma tarefa agendada, como a sincronização. |
+| **Worker** | `Vaga.Lumi.Worker`, o projeto .NET. | `worker`, o serviço no `compose.yaml` que roda esse projeto. |
+| **Match** | `JobMatch`: a nota de 0 a 100 de uma vaga contra o seu perfil. | Verbo genérico, "bater com". |
+| **Lumi** | A assistente: o conjunto de ações de LLM. | `Vaga.Lumi`: o projeto inteiro, LLM ou não. |
+
+---
+
+## Onde ler mais
+
+- [PLAN.md](PLAN.md) — o produto e o roteiro por fase
+- [ARCHITECTURE.md](ARCHITECTURE.md) — como as peças se encaixam, e o que existe hoje
+- [adr/](adr/) — por que cada decisão foi tomada
+- [SECURITY.md](../SECURITY.md) — como reportar uma vulnerabilidade
