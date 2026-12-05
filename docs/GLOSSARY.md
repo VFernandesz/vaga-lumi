@@ -146,9 +146,21 @@ enumerar ids.
 Um `WHERE UserId = <você>` que o EF Core gruda **automaticamente** em toda consulta à entidade,
 para ninguém poder esquecer. Para o Bob, a linha da Alice simplesmente não existe.
 
-O que ele **não** faz, e por isso não substitui revisão: não protege escrita (nada impede gravar
-uma linha com o `UserId` de outro), `IgnoreQueryFilters()` o desliga, SQL cru passa por fora, e
-uma entidade nova que esqueça de declarar o filtro fica exposta em silêncio.
+**Um filtro cobre só leitura.** Nada nele impede gravar uma linha com o `UserId` de outro — e o
+filtro depois esconderia o resultado justamente de quem foi roubado. Por isso o projeto tem a
+contraparte: o `SaveChanges` do `AppDbContext` recusa escrever uma entidade `IUserOwned` que não
+seja do usuário atual, e recusa escrever sem usuário nenhum.
+
+O que continua fora do alcance dele: `IgnoreQueryFilters()` desliga, SQL cru passa por fora, e uma
+entidade pessoal nova que esqueça de declarar `IUserOwned` fica sem proteção. Esse último caso tem
+teste: dois testes enumeram o modelo nas duas direções, um exigindo filtro em tudo que declara a
+interface e outro exigindo a interface em tudo que tem coluna `UserId`.
+
+**O detalhe que vira vazamento silencioso:** o EF guarda o modelo em cache uma vez por tipo de
+contexto, então um filtro que *capture* o id do usuário serve o primeiro usuário para todo mundo
+depois dele. O valor tem que ser lido da instância do contexto a cada consulta. Sabotar isso
+compila sem erro e passa no teste de BOLA mais óbvio — só um teste que consulta alternando usuários
+pega.
 
 ### DTO
 

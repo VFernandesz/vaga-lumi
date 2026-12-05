@@ -1,4 +1,8 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using Vaga.Lumi.Application.Abstractions;
+using Vaga.Lumi.Domain;
+using Vaga.Lumi.Domain.Credentials;
 using Vaga.Lumi.Domain.Users;
 
 namespace Vaga.Lumi.Infrastructure.Persistence;
@@ -7,13 +11,39 @@ namespace Vaga.Lumi.Infrastructure.Persistence;
 /// The only EF Core context in the solution.
 /// </summary>
 /// <remarks>
-/// Personal entities will be scoped by <c>UserId</c> through a global query filter as they arrive
-/// (see docs/PLAN.md, phase 1). <see cref="User"/> is deliberately not one of them: it is the
-/// identity the filter will compare against, so filtering it by itself would be circular.
+/// Every entity implementing <see cref="IUserOwned"/> is scoped to <see cref="CurrentUserId"/> on
+/// both sides: a global query filter on reads, and a check in
+/// <see cref="SaveChangesAsync(CancellationToken)"/> on writes. <see cref="User"/> is deliberately
+/// not one of them — it is the identity the filter compares against, so filtering it by itself
+/// would be circular.
 /// </remarks>
-public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
+public sealed class AppDbContext : DbContext
 {
+    private readonly ICurrentUser _currentUser;
+
+    public AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUser currentUser)
+        : base(options)
+    {
+        ArgumentNullException.ThrowIfNull(currentUser);
+
+        _currentUser = currentUser;
+    }
+
+    /// <summary>
+    /// The owner that the global filter compares against, read fresh on every query.
+    /// </summary>
+    /// <remarks>
+    /// This has to be a property on the context, and the filter has to be rooted at the context
+    /// instance, because EF Core caches the model once per context type. A filter that closed over
+    /// a scoped service instead would pin every later request to whichever request built the
+    /// model — the one-user test passes and the second user reads the first user's rows.
+    /// EF Core substitutes the executing context, so reading through this property is correct.
+    /// </remarks>
+    public Guid? CurrentUserId => _currentUser.Id;
+
     public DbSet<User> Users => Set<User>();
+
+    public DbSet<ProviderCredential> ProviderCredentials => Set<ProviderCredential>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -21,8 +51,91 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
         base.OnModelCreating(modelBuilder);
 
-        // Configuration lives next to the entity it configures, never inline here: one file per
-        // table keeps the mapping reviewable as the model grows.
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
+
+        ApplyUserScoping(modelBuilder);
+    }
+
+    /// <summary>
+    /// Attaches the owner filter to every <see cref="IUserOwned"/> entity, so a new personal entity
+    /// is protected by implementing the interface rather than by someone remembering to add a line.
+    /// </summary>
+    private void ApplyUserScoping(ModelBuilder modelBuilder)
+    {
+        foreach (var entityType in modelBuilder.Model.GetEntityTypes())
+        {
+            if (!typeof(IUserOwned).IsAssignableFrom(entityType.ClrType))
+            {
+                continue;
+            }
+
+            var entity = Expression.Parameter(entityType.ClrType, "entity");
+
+            // entity.UserId == this.CurrentUserId
+            //
+            // Written as an expression tree rather than a lambda because the entity type is only
+            // known at runtime. Rooting the right-hand side at this context instance is what makes
+            // EF treat it as a query parameter re-evaluated per execution.
+            var body = Expression.Equal(
+                Expression.Convert(
+                    Expression.Property(entity, nameof(IUserOwned.UserId)),
+                    typeof(Guid?)),
+                Expression.Property(Expression.Constant(this), nameof(CurrentUserId)));
+
+            modelBuilder.Entity(entityType.ClrType)
+                .HasQueryFilter(Expression.Lambda(body, entity));
+        }
+    }
+
+    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        GuardOwnership();
+
+        return base.SaveChangesAsync(cancellationToken);
+    }
+
+    public override int SaveChanges()
+    {
+        GuardOwnership();
+
+        return base.SaveChanges();
+    }
+
+    /// <summary>
+    /// Refuses to write a personal row that belongs to somebody else.
+    /// </summary>
+    /// <remarks>
+    /// The query filter only covers reads. Without this, nothing stopped code from inserting a row
+    /// carrying another user's id, or from re-pointing an existing row at another user — the filter
+    /// would then dutifully hide the result from the person it was stolen from.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    /// When an added or modified <see cref="IUserOwned"/> entry does not belong to the current user,
+    /// or when there is no current user to own it.
+    /// </exception>
+    private void GuardOwnership()
+    {
+        var owner = CurrentUserId;
+
+        foreach (var entry in ChangeTracker.Entries<IUserOwned>())
+        {
+            if (entry.State is not (EntityState.Added or EntityState.Modified))
+            {
+                continue;
+            }
+
+            if (owner is null)
+            {
+                throw new InvalidOperationException(
+                    $"Cannot write {entry.Entity.GetType().Name} without an authenticated user.");
+            }
+
+            if (entry.Entity.UserId != owner)
+            {
+                // The message names no id: the offending value belongs to another user.
+                throw new InvalidOperationException(
+                    $"Cannot write a {entry.Entity.GetType().Name} that belongs to another user.");
+            }
+        }
     }
 }

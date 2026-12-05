@@ -4,10 +4,11 @@ How Vaga.Lumi is put together, and what is actually built so far. For the produc
 roadmap, see [PLAN.md](PLAN.md); for the reasoning behind these choices, the ADRs in [adr/](adr);
 for the vocabulary used throughout, [GLOSSARY.md](GLOSSARY.md) *(in Portuguese)*.
 
-> **Status.** Phase 0 is complete and phase 1 has started: there is a `DbContext`, a first
-> migration and a readiness probe that actually consults PostgreSQL. Authentication does not exist
-> yet. The business logic — scoring, catalog sync, the pipeline, resume generation — does not either.
-> Anything planned is marked as such.
+> **Status.** Phase 0 is complete and phase 1 is under way: there is a `DbContext`, migrations, a
+> readiness probe that really consults PostgreSQL, and per-user scoping proven by BOLA tests.
+> Authentication itself does not exist yet, so `ICurrentUser` yields nothing and every personal
+> query returns empty. The business logic — scoring, catalog sync, the pipeline, resume
+> generation — does not exist either. Anything planned is marked as such.
 
 ## The dependency rule
 
@@ -64,13 +65,13 @@ closes a project cycle. The tests cover what MSBuild cannot see, such as `Api �
 
 | Project | Today | Planned |
 | --- | --- | --- |
-| `Vaga.Lumi.Domain` | `User` | `Job`, `Profile`, `JobMatch`, `Application`, scoring rules |
-| `Vaga.Lumi.Application` | assembly marker | use cases, ports, DTOs, FluentValidation validators |
-| `Vaga.Lumi.Infrastructure` | `AppDbContext`, the initial migration, `AddInfrastructure` | Rebase HTTP client with Polly, `IFileStorage`, `IChatClient` adapters |
+| `Vaga.Lumi.Domain` | `User`, `ProviderCredential`, `IUserOwned` | `Job`, `Profile`, `JobMatch`, `Application`, scoring rules |
+| `Vaga.Lumi.Application` | the `ICurrentUser` port | use cases, DTOs, FluentValidation validators |
+| `Vaga.Lumi.Infrastructure` | `AppDbContext` with `UserId` scoping, two migrations, `AddInfrastructure` | Rebase HTTP client with Polly, `IFileStorage`, `IChatClient` adapters |
 | `Vaga.Lumi.Api` | liveness and readiness probes, `ProblemDetails`, forwarded headers, OpenAPI | OAuth session, `/jobs`, `/applications`, `/profile`, rate limiting |
 | `Vaga.Lumi.Worker` | host that starts and stops cleanly | catalog sync at 06:15 and 18:15 BRT, match recalculation, PDF generation |
 | `tests/…UnitTests` | smoke test | scoring, skill normalization, pipeline rules |
-| `tests/…IntegrationTests` | health probes via `WebApplicationFactory`, PostgreSQL via Testcontainers | WireMock, BOLA tests |
+| `tests/…IntegrationTests` | health probes, user scoping and BOLA against PostgreSQL via Testcontainers | WireMock |
 | `tests/…ArchitectureTests` | 6 layer rules | grows with the layers |
 | `web/` | App Router shell, server-side health call, CSP nonce | job list, filters, kanban, profile, shadcn/ui |
 
@@ -153,6 +154,38 @@ Migrations are not applied at start-up. They are a separate step, because two in
 together would race for the same migration. `AddInfrastructure` does refuse to start without a
 connection string: a service that boots without a database only moves the error to the first request.
 
+## Per-user scoping
+
+Security rule 3 requires every personal entity to be scoped by `UserId`. That is enforced on both
+sides of the context, because a read filter alone is half a control:
+
+| Side | Mechanism | With no current user |
+| --- | --- | --- |
+| Reads | global query filter on every `IUserOwned` entity | matches nothing |
+| Writes | ownership check in `SaveChanges` / `SaveChangesAsync` | refuses |
+
+Protection is opted into by implementing `IUserOwned`, not by a naming convention, and two tests
+walk the model in both directions: one asserts every entity implementing the interface really
+carries a filter, the other asserts every entity with a `UserId` property really implements the
+interface. A new personal entity that forgets either half fails CI. `User` is excluded on purpose —
+it is the identity the filter compares against, so filtering it by itself would be circular.
+
+Queries return emptiness rather than a refusal. For a user who does not own the row, the row does
+not exist, so the API can answer 404 without the id becoming an oracle for enumeration.
+
+### The part that would leak silently
+
+EF Core caches the model once per context type. A filter that *captured* the current user's id would
+therefore serve the first user's id to every request after it: the single-user test passes, the
+obvious BOLA test passes, and the second user reads the first user's rows. So `AppDbContext` exposes
+`CurrentUserId` as an instance property and the filter expression is rooted at the context instance,
+which EF substitutes per execution.
+
+This was verified by sabotage rather than by reading the documentation. Replacing the property
+access with a baked constant compiles cleanly, leaves `AUser_CannotSeeAnotherUsersCredential`
+**passing**, and is caught only by `TheFilter_RereadsTheCurrentUser_PerQuery`, which queries as one
+user, then the other, then the first again.
+
 ## Where secrets live
 
 | Secret | Where it lives | Never |
@@ -204,8 +237,8 @@ Nothing below exists in the repository today:
 
 - any screen beyond the status page: the job list, filters, the kanban and the profile
 - authentication: the OAuth exchange, the session cookie, the allow-list and antiforgery
-- the `UserId` global query filter and the BOLA tests
-- `ProviderCredential` and `AuditLog`, which arrive with the tasks that write to them
+- the endpoint that stores the Rebase token, and the encryption of it
+- `AuditLog`, which arrives with the actions it records
 - the Rebase client, the rate limiter and the outbox
 - the scoring algorithm
 - resume generation and QuestPDF

@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
+using Vaga.Lumi.Api.Authentication;
+using Vaga.Lumi.Application.Abstractions;
 using Vaga.Lumi.Infrastructure;
 using Vaga.Lumi.Infrastructure.Persistence;
 
@@ -11,6 +13,12 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Errors leave the API as ProblemDetails; details are suppressed outside Development by the host defaults.
 builder.Services.AddProblemDetails();
+
+// The owner every personal query is scoped to. Registered before AddInfrastructure, which resolves
+// it into the DbContext. There is no login yet, so this yields null and the global filter hides
+// every personal row — the scoping is proven before anything can authenticate.
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
 
 builder.Services.AddInfrastructure(builder.Configuration);
 
