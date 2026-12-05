@@ -292,7 +292,7 @@ Seis fases em sequência; cada uma termina com algo demonstrável e com os contr
 
 - [ ] Login OAuth com o GitHub, cookie BFF, antiforgery e lista de e-mails permitidos
 - [ ] Tela e endpoint para salvar o token da Rebase, validado em `/meta` e cifrado
-- [ ] Filtro global por `UserId` e teste de BOLA
+- [x] Filtro global por `UserId` e teste de BOLA
 - [ ] Serilog com máscara de dados sensíveis
 
 **Fase 2 — Sincronização** (pronta quando o catálogo atualiza sozinho duas vezes por dia)

@@ -24,6 +24,6 @@ internal sealed class AppDbContextFactory : IDesignTimeDbContextFactory<AppDbCon
             .UseNpgsql(DesignTimeConnectionString)
             .Options;
 
-        return new AppDbContext(options);
+        return new AppDbContext(options, new NoCurrentUser());
     }
 }

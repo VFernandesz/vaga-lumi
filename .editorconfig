@@ -19,13 +19,16 @@ dotnet_style_require_accessibility_modifiers = always:warning
 [tests/**/*.cs]
 dotnet_diagnostic.CA1707.severity = none
 
-# EF Core scaffolds migrations with a block-scoped namespace and its own layout. Holding generated
-# code to the hand-written style rules would mean editing every migration after generating it, which
-# is how a migration gets quietly rewritten and stops matching the snapshot. The code is still
-# compiled and still analysed for correctness; only the style rules are relaxed.
+# EF Core scaffolds migrations with its own layout: a block-scoped namespace, inline arrays, and no
+# regard for the hand-written conventions here. Holding generated code to them would mean editing
+# every migration after generating it, which is how a migration quietly stops matching its snapshot.
+#
+# generated_code = true is the mechanism built for this: analysers treat the files as generated and
+# skip the diagnostics that only make sense for hand-written code. Switching off rules one at a time
+# did not scale: IDE0161 then CA1861 was already two rounds of it. (.Designer.cs files are detected
+# as generated automatically; the migration file itself is not, hence this section.)
 [**/Persistence/Migrations/*.cs]
-csharp_style_namespace_declarations = file_scoped:silent
-dotnet_diagnostic.IDE0161.severity = none
+generated_code = true
 
 [*.{csproj,props,targets}]
 indent_size = 2

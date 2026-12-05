@@ -42,6 +42,10 @@ public static class DependencyInjection
 
         services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
 
+        // No fallback registration for ICurrentUser on purpose. If the host forgets to provide one,
+        // the context fails to resolve at the first request instead of quietly scoping every query
+        // to nobody — or worse, to a default user.
+
         return services;
     }
 }
