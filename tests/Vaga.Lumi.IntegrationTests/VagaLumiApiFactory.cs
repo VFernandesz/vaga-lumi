@@ -28,5 +28,12 @@ internal sealed class VagaLumiApiFactory(string connectionString) : WebApplicati
         // without the OpenAPI endpoint and without developer exception pages.
         builder.UseEnvironment("Production");
         builder.UseSetting("ConnectionStrings:Default", connectionString);
+
+        // Same reasoning as the connection string: AddInfrastructure refuses to start without a
+        // key ring directory, on purpose, so the test supplies a throwaway one per factory rather
+        // than relaxing the rule. Nothing here reads a key back, so it is never cleaned up.
+        builder.UseSetting(
+            "DataProtection:KeysDirectory",
+            Path.Join(Path.GetTempPath(), "vaga-lumi-tests", Guid.NewGuid().ToString("n")));
     }
 }
