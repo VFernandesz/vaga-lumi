@@ -84,18 +84,35 @@ public sealed class UserTests
     }
 
     /// <summary>
-    /// Version 7 GUIDs are time ordered, which keeps inserts at the end of the primary key index
-    /// instead of scattering them through it.
+    /// Version 7, not version 4. The id is time ordered, so inserts land at the end of the primary
+    /// key index instead of scattering through it. This asserts the version and nothing more:
+    /// swapping <c>Guid.CreateVersion7</c> for <c>Guid.NewGuid</c> would produce version 4 and fail
+    /// here, which is the regression worth catching.
     /// </summary>
+    /// <remarks>
+    /// It deliberately does not assert that two ids sort in creation order. Version 7 timestamps
+    /// have millisecond precision, so ids minted in the same millisecond differ only in random bits
+    /// and their relative order is undefined — an earlier version of this test asserted it and
+    /// failed roughly half the time. Separately, <see cref="Guid.CompareTo(Guid)"/> does not order
+    /// by the big-endian byte sequence that PostgreSQL's <c>uuid</c> type sorts on, so that
+    /// assertion would not have measured the property it claimed to even with a delay added.
+    /// </remarks>
     [Fact]
-    public void Register_AssignsATimeOrderedId()
+    public void Register_AssignsAVersion7Id()
     {
-        var earlier = User.Register("a@example.com", "gh-1", CreatedAt);
-        var later = User.Register("b@example.com", "gh-2", CreatedAt);
+        var user = User.Register("person@example.com", "gh-1", CreatedAt);
 
-        Assert.NotEqual(Guid.Empty, earlier.Id);
-        Assert.Equal(7, earlier.Id.Version);
-        Assert.True(earlier.Id.CompareTo(later.Id) < 0, "Version 7 ids should sort by creation time.");
+        Assert.NotEqual(Guid.Empty, user.Id);
+        Assert.Equal(7, user.Id.Version);
+    }
+
+    [Fact]
+    public void Register_AssignsADistinctIdPerUser()
+    {
+        var first = User.Register("a@example.com", "gh-1", CreatedAt);
+        var second = User.Register("b@example.com", "gh-2", CreatedAt);
+
+        Assert.NotEqual(first.Id, second.Id);
     }
 
     [Fact]
