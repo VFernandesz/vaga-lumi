@@ -43,8 +43,10 @@ the features listed above are not. [`docs/PLAN.md`](docs/PLAN.md) tracks the six
 | Public repository with secret scanning and a pre-commit hook | done |
 | Layered .NET 10 solution, dependency rule enforced by tests | done |
 | CI: build, tests, CodeQL, Dependabot, actions pinned by SHA | done |
-| Docker Compose: api, worker, PostgreSQL | done |
-| Next.js app | not yet |
+| Docker Compose: api, worker, PostgreSQL, web | done |
+| Next.js app, strict TypeScript, CSP with a nonce | done |
+
+Phase 0 is complete. Phase 1 is authentication.
 
 ## How it is built
 
@@ -78,16 +80,18 @@ secrets live, and what each project holds today versus what it will hold.
 
 ## Running locally
 
-Requires Docker and the .NET 10 SDK.
+Requires Docker. To work outside the containers you also need the .NET 10 SDK and Node 22.13+.
 
 ```bash
 cp .env.example .env     # placeholders work for a local run
 docker compose up -d
-curl http://127.0.0.1:8080/health/live
 ```
 
-`docker compose down` stops it. To work outside containers: `dotnet build`, `dotnet test`,
-`dotnet run --project src/Vaga.Lumi.Api`.
+Then open <http://127.0.0.1:3000>. The page reports whether it can reach the API, which it
+calls from the server — the browser never talks to the API directly.
+
+`docker compose down` stops it. Outside containers: `dotnet build`, `dotnet test`,
+`dotnet run --project src/Vaga.Lumi.Api`, and `cd web && npm ci && npm run dev`.
 
 ## Security
 
@@ -99,15 +103,22 @@ gitleaks as a pre-commit hook, gitleaks again in CI (the hook only runs in clone
 and GitHub secret scanning with push protection.
 
 **Containers.** Both .NET services run from chiseled images — no shell, no package manager — as a
-non-root user, with a read-only root filesystem and every Linux capability dropped. PostgreSQL
-publishes no port and is reachable only from the compose network; the API binds to `127.0.0.1`.
-CI starts the stack on every pull request and fails if the database port ever appears on the host.
+non-root user, with a read-only root filesystem and every Linux capability dropped; the web app
+runs under the same restrictions. PostgreSQL publishes no port and is reachable only from the
+compose network; web and the API bind to `127.0.0.1`. CI starts the stack on every pull request
+and fails if the database port ever appears on the host.
 
-**Supply chain.** Lockfiles are committed and CI restores in locked mode. Restore is pinned to a
-single feed with source mapping. A known vulnerability in a direct *or* transitive package fails
-the build. GitHub Actions are pinned by commit SHA, because a tag can be moved and a SHA cannot.
+**In the browser.** A per-request CSP nonce with `strict-dynamic`, so an injected `<script>` does
+not execute even if it reaches the HTML. CI asserts the header and the nonce are really sent. No
+page uses `dangerouslySetInnerHTML`, and the API's address never reaches the browser bundle.
 
-**Main is protected.** Pull request required, four checks green, linear history, no force pushes.
+**Supply chain.** Lockfiles are committed on both sides — `packages.lock.json` for .NET,
+`package-lock.json` for the web app — and CI installs in locked mode for both. NuGet restore is
+pinned to a single feed with source mapping. A known vulnerability in a direct *or* transitive
+package fails the build. GitHub Actions are pinned by commit SHA, because a tag can be moved and a
+SHA cannot.
+
+**Main is protected.** Pull request required, six checks green, linear history, no force pushes.
 
 Coming with authentication: the Rebase token encrypted at rest and never returned by the API, a
 global `UserId` filter on every personal entity, and a test proving one user cannot read another's

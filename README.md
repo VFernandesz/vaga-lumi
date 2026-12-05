@@ -44,8 +44,10 @@ funcionalidades acima, não. O [`docs/PLAN.md`](docs/PLAN.md) acompanha as seis 
 | Repositório público com secret scanning e hook de pre-commit | pronto |
 | Solução .NET 10 em camadas, com a regra de dependência testada | pronto |
 | CI: build, testes, CodeQL, Dependabot, Actions fixadas por SHA | pronto |
-| Docker Compose: api, worker, PostgreSQL | pronto |
-| App Next.js | ainda não |
+| Docker Compose: api, worker, PostgreSQL, web | pronto |
+| App Next.js, TypeScript estrito, CSP com nonce | pronto |
+
+A Fase 0 está completa. A Fase 1 é a autenticação.
 
 ## Como é construído
 
@@ -79,16 +81,18 @@ onde ficam os segredos, e o que cada projeto contém hoje contra o que vai conte
 
 ## Rodando localmente
 
-Precisa de Docker e do SDK do .NET 10.
+Precisa de Docker. Para trabalhar fora dos containers, também do SDK do .NET 10 e do Node 22.13+.
 
 ```bash
 cp .env.example .env     # os placeholders já servem para rodar local
 docker compose up -d
-curl http://127.0.0.1:8080/health/live
 ```
 
-`docker compose down` derruba. Para trabalhar fora dos containers: `dotnet build`, `dotnet test`,
-`dotnet run --project src/Vaga.Lumi.Api`.
+Abra <http://127.0.0.1:3000>. A página mostra se consegue alcançar a API, que ela consulta
+pelo servidor — o navegador nunca fala com a API direto.
+
+`docker compose down` derruba. Fora dos containers: `dotnet build`, `dotnet test`,
+`dotnet run --project src/Vaga.Lumi.Api` e `cd web && npm ci && npm run dev`.
 
 ## Segurança
 
@@ -101,16 +105,21 @@ habilitaram) e o secret scanning do GitHub com push protection.
 
 **Containers.** Os dois serviços .NET rodam a partir de imagens chiseled — sem shell, sem
 gerenciador de pacotes — como usuário não-root, com filesystem somente leitura e todas as
-capabilities do Linux removidas. O PostgreSQL não publica porta e só é alcançável pela rede do
-Compose; a API escuta em `127.0.0.1`. O CI sobe a stack a cada pull request e **falha** se a porta
-do banco aparecer no host.
+capabilities do Linux removidas; o web roda sob as mesmas restrições. O PostgreSQL não publica porta
+e só é alcançável pela rede do Compose; web e API escutam em `127.0.0.1`. O CI sobe a stack a cada
+pull request e **falha** se a porta do banco aparecer no host.
 
-**Cadeia de suprimentos.** Lockfiles versionados e o CI restaura em modo travado. O restore está
-preso a uma única fonte, com mapeamento por pacote. Uma vulnerabilidade conhecida em dependência
-direta *ou* transitiva quebra o build. As GitHub Actions são fixadas por SHA de commit, porque tag
-pode ser movida e SHA não.
+**No navegador.** CSP com nonce por requisição e `strict-dynamic`, então um `<script>` injetado não
+executa nem se chegar ao HTML. O CI verifica que o cabeçalho e o nonce existem de verdade. A página
+nunca usa `dangerouslySetInnerHTML`, e o endereço da API não vai para o bundle do navegador.
 
-**A `main` é protegida.** Pull request obrigatório, quatro checks verdes, história linear, sem
+**Cadeia de suprimentos.** Lockfiles versionados nos dois lados — `packages.lock.json` no .NET e
+`package-lock.json` no web — e o CI instala em modo travado nos dois. O restore do NuGet está preso
+a uma única fonte, com mapeamento por pacote. Uma vulnerabilidade conhecida em dependência direta
+*ou* transitiva quebra o build. As GitHub Actions são fixadas por SHA de commit, porque tag pode ser
+movida e SHA não.
+
+**A `main` é protegida.** Pull request obrigatório, seis checks verdes, história linear, sem
 force-push.
 
 Chegam junto com a autenticação: o token da Rebase cifrado em repouso e nunca devolvido pela API,

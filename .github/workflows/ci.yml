@@ -65,6 +65,48 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  web:
+    name: Lint, typecheck, test and build the web app
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # `npm ci` installs strictly from the lockfile and fails if it disagrees with
+      # package.json, the npm counterpart of dotnet restore --locked-mode.
+      - name: Install
+        run: npm ci
+
+      - name: Audit dependencies
+        run: npm audit --audit-level=low
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: 1
+
   docker:
     name: Container images
     runs-on: ubuntu-latest
@@ -105,6 +147,40 @@ jobs:
           done
           echo "::error::the API never answered /health/live"
           exit 1
+
+      - name: Probe the web app
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent --show-error http://127.0.0.1:3000/ >/dev/null; then
+              break
+            fi
+            if [ "$attempt" -eq 60 ]; then
+              echo "::error::the web app never answered on 127.0.0.1:3000"
+              exit 1
+            fi
+            sleep 2
+          done
+          headers=$(curl --fail --silent --show-error --dump-header - --output /dev/null http://127.0.0.1:3000/)
+          echo "$headers"
+          # The security headers are part of the deliverable, so assert them rather
+          # than trusting that next.config.ts and src/proxy.ts were wired up.
+          for header in "content-security-policy" "x-content-type-options" "referrer-policy" "permissions-policy"; do
+            echo "$headers" | grep -qi "^$header:" || {
+              echo "::error::the web app did not send $header"
+              exit 1
+            }
+          done
+          # A CSP without a nonce would silently degrade to a policy that allows inline scripts.
+          echo "$headers" | grep -i "^content-security-policy:" | grep -q "nonce-" || {
+            echo "::error::the CSP carries no nonce"
+            exit 1
+          }
+          # Version disclosure is turned off by poweredByHeader: false.
+          if echo "$headers" | grep -qi "^x-powered-by:"; then
+            echo "::error::the web app discloses x-powered-by"
+            exit 1
+          fi
+          echo "web answered with CSP, a nonce and no version disclosure"
 
       - name: Confirm the worker is up and the database is not exposed
         run: |

@@ -1,7 +1,7 @@
 name: vaga-lumi
 
-# Only api publishes a port, and only on the loopback interface. The database is reachable
-# from the compose network and nowhere else. `web` joins when the Next.js app lands.
+# Only web and api publish ports, and only on the loopback interface. The database is
+# reachable from the compose network and nowhere else.
 
 services:
   db:
@@ -68,6 +68,33 @@ services:
     security_opt:
       - no-new-privileges:true
     # No `ports`: the worker only reaches out, nothing reaches in.
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_started
+    environment:
+      NODE_ENV: production
+      # Server-side only. Never NEXT_PUBLIC_*: that prefix would inline the value into
+      # the browser bundle and hand the API's address to the client.
+      API_BASE_URL: http://api:8080
+    ports:
+      # Bound to 127.0.0.1: not reachable from the local network.
+      - '127.0.0.1:${WEB_PORT:-3000}:3000'
+    read_only: true
+    tmpfs:
+      - /tmp
+      # Next.js writes its runtime cache under .next/cache, which a read-only root
+      # filesystem would otherwise deny.
+      - /app/.next/cache
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
 
 volumes:
   pgdata:

@@ -56,7 +56,7 @@ dotnet build                    # warnings are errors
 dotnet test                     # xUnit v3 on Microsoft.Testing.Platform
 dotnet format --verify-no-changes
 docker compose up -d            # api, worker, web, db
-cd web && npm ci && npm run lint && npm test
+cd web && npm ci && npm run lint && npm run typecheck && npm test && npm run build
 ```
 
 Update this section when commands change.

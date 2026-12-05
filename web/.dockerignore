@@ -1,0 +1,10 @@
+# Keep the build context small and the image clean. node_modules is reinstalled from the
+# lockfile inside the image, and .next would carry a host-built output into the builder.
+node_modules
+.next
+coverage
+.env*
+.git
+Dockerfile
+.dockerignore
+*.log
