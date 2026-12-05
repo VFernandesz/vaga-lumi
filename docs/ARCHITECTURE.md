@@ -3,9 +3,9 @@
 How Vaga.Lumi is put together, and what is actually built so far. For the product plan and the
 roadmap, see [PLAN.md](PLAN.md); for the reasoning behind these choices, the ADRs in [adr/](adr).
 
-> **Status.** Phase 0. The structure below exists and is enforced by tests and CI. The business
-> logic that will live inside it — scoring, catalog sync, the pipeline, resume generation — does
-> not exist yet. Anything planned is marked as such.
+> **Status.** Phase 0 is complete. The structure below exists and is enforced by tests and CI.
+> The business logic that will live inside it — scoring, catalog sync, the pipeline, resume
+> generation — does not exist yet. Anything planned is marked as such.
 
 ## The dependency rule
 
@@ -70,6 +70,7 @@ closes a project cycle. The tests cover what MSBuild cannot see, such as `Api �
 | `tests/…UnitTests` | smoke test | scoring, skill normalization, pipeline rules |
 | `tests/…IntegrationTests` | health endpoints via `WebApplicationFactory` | Testcontainers + WireMock, BOLA tests |
 | `tests/…ArchitectureTests` | 6 layer rules | grows with the layers |
+| `web/` | App Router shell, server-side health call, CSP nonce | job list, filters, kanban, profile, shadcn/ui |
 
 ## Runtime topology
 
@@ -86,7 +87,7 @@ flowchart LR
             Api["api<br/>:8080"]
             Worker["worker<br/>no ports"]
             Db[("db<br/>PostgreSQL 18")]
-            Web["web<br/>Next.js · :3000<br/>planned"]
+            Web["web<br/>Next.js · :3000"]
         end
     end
 
@@ -101,25 +102,31 @@ flowchart LR
     classDef svc fill:#eef2ff,stroke:#4338ca,stroke-width:1px,color:#1e1b4b
     classDef data fill:#fff7ed,stroke:#c2410c,stroke-width:1px,color:#431407
     classDef ext fill:#f1f5f9,stroke:#475569,stroke-width:1px,color:#0f172a
-    classDef soon fill:#f8fafc,stroke:#94a3b8,stroke-width:1px,color:#334155
-    class Api,Worker svc
+    class Api,Worker,Web svc
     class Db data
     class Browser,Rebase,Llm ext
-    class Web soon
 ```
 
-Three properties this diagram is really about, all verified by the `Container images` job in CI:
+Four properties this diagram is really about, all verified by the `Container images` job in CI:
 
 - **`db` publishes no port.** It is reachable from the compose network and nowhere else. CI fails if
   that port ever appears on the host.
 - **`api` publishes `8080` bound to `127.0.0.1`**, not to every interface on the machine.
+- **`web` publishes `3000`, also bound to `127.0.0.1`.** It is the only service a browser touches.
 - **`worker` publishes nothing.** It only reaches out.
 
 Both .NET services run from chiseled images — no shell, no package manager — as a non-root user
-(`uid 1654`), with a read-only root filesystem and every Linux capability dropped.
+(`uid 1654`), with a read-only root filesystem and every Linux capability dropped. `web` runs the
+Next.js standalone output as `node` (`uid 1000`) under the same restrictions; its only writable
+paths are `/tmp` and the `.next/cache` tmpfs that Next.js needs at runtime.
 
 The browser never talks to the Rebase API or to an LLM provider. Secrets stay on the server side:
 that is the whole point of the BFF shape, and it is why `web` reaches `api` and nothing else.
+`API_BASE_URL` is deliberately not a `NEXT_PUBLIC_*` variable — that prefix would inline the
+API's address into the browser bundle. `web/src/lib/api.ts` is the only module that calls the API,
+and it maps the response onto a closed set of values, so a surprising payload never reaches the
+page. Every response carries a per-request CSP nonce with `strict-dynamic`, set in
+`web/src/proxy.ts`; the `Container images` job asserts the header and the nonce are really there.
 
 ## Where secrets live
 
@@ -140,30 +147,37 @@ and GitHub secret scanning with push protection.
 flowchart LR
     Dev["commit"] --> Hook["gitleaks<br/>pre-commit"]
     Hook --> PR["pull request"]
-    PR --> B1["build · test · format"]
-    PR --> B2["gitleaks"]
-    PR --> B3["CodeQL"]
-    PR --> B4["container images<br/>build · boot · probe"]
+    PR --> B1["build · test · format<br/>.NET"]
+    PR --> B2["lint · typecheck · test · build<br/>web"]
+    PR --> B3["gitleaks"]
+    PR --> B4["CodeQL<br/>csharp · javascript-typescript"]
+    PR --> B5["container images<br/>build · boot · probe"]
     B1 --> Main["main<br/>protected, linear"]
     B2 --> Main
     B3 --> Main
     B4 --> Main
+    B5 --> Main
 
     classDef step fill:#eef2ff,stroke:#4338ca,stroke-width:1px,color:#1e1b4b
     classDef gate fill:#ecfdf5,stroke:#047857,stroke-width:2px,color:#064e3b
-    class Dev,Hook,PR,B1,B2,B3,B4 step
+    class Dev,Hook,PR,B1,B2,B3,B4,B5 step
     class Main gate
 ```
 
-`main` requires a pull request, a branch up to date with it, linear history, and all four checks.
+`main` requires a pull request, a branch up to date with it, linear history, and six green status
+checks. Five workflow jobs produce them: CodeQL contributes two contexts, one per language.
 Force pushes and deletions are blocked. See [adr/0002](adr/0002-build-and-dependency-conventions.md)
 for the build conventions these checks enforce.
 
+The `web` job runs `npm ci`, which installs strictly from `package-lock.json` and fails when the
+lockfile and `package.json` disagree — the npm counterpart of `dotnet restore --locked-mode`. It
+also runs `npm audit --audit-level=low`, matching the `NuGetAudit` threshold on the .NET side.
+
 ## Not here yet
 
-Phase 0 is complete except for the Next.js app. Nothing below exists in the repository today:
+Phase 0 is complete. Nothing below exists in the repository today:
 
-- the `web` service and everything in it
+- any screen beyond the status page: the job list, filters, the kanban and the profile
 - any entity, `DbContext` or migration
 - the Rebase client, the rate limiter and the outbox
 - the scoring algorithm

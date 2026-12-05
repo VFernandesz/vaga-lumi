@@ -26,6 +26,32 @@ updates:
       - dependency-name: Microsoft.Extensions.*
         update-types: [version-update:semver-major]
 
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: America/Sao_Paulo
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      # One PR for the routine bumps instead of a dozen.
+      web-minor-and-patch:
+        patterns: ['*']
+        update-types: [minor, patch]
+    ignore:
+      # eslint-config-next declares `typescript: ">=4.8.4 <6.1.0"`, so the 7.x line
+      # breaks `npm run lint` on install. Revisit when Next widens the range.
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
+      # A Node major has to move together with web/.nvmrc, the engines field and the
+      # Dockerfile base images, so it stays a deliberate change.
+      - dependency-name: '@types/node'
+        update-types: [version-update:semver-major]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:
@@ -42,10 +68,11 @@ updates:
         patterns: ['*']
 
   - package-ecosystem: docker
-    # Base images in both Dockerfiles and the postgres image in compose.yaml.
+    # Base images in all three Dockerfiles and the postgres image in compose.yaml.
     directories:
       - /src/Vaga.Lumi.Api
       - /src/Vaga.Lumi.Worker
+      - /web
       - /
     schedule:
       interval: weekly
@@ -63,3 +90,7 @@ updates:
       # The SDK image tag is pinned to the version global.json requires; bumping it
       # without bumping global.json would break the build. See docs/adr/0002.
       - dependency-name: mcr.microsoft.com/dotnet/sdk
+      # A Node major has to move together with web/.nvmrc, the engines field and
+      # @types/node, so it stays a deliberate change.
+      - dependency-name: node
+        update-types: [version-update:semver-major]
