@@ -43,3 +43,6 @@ storage/
 
 # --- Claude Code (local only) ---
 .claude/settings.local.json
+
+# Local Data Protection key ring (see appsettings.Development.json).
+.dpkeys/

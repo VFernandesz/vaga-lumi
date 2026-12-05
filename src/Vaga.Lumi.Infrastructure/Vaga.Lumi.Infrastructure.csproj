@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.DataProtection" />
+    <PackageReference Include="Microsoft.Extensions.Http" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <!-- Design-time only: migration scaffolding. PrivateAssets keeps it out of the runtime output. -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
@@ -9,6 +11,15 @@
   <ItemGroup>
     <ProjectReference Include="..\Vaga.Lumi.Application\Vaga.Lumi.Application.csproj" />
     <ProjectReference Include="..\Vaga.Lumi.Domain\Vaga.Lumi.Domain.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      The Rebase client and the credential store are internal: nothing outside this assembly should
+      construct them, since the ports in Application are the supported way in. The integration tests
+      drive them directly, because testing them only through the ports would mean testing the stubs.
+    -->
+    <InternalsVisibleTo Include="Vaga.Lumi.IntegrationTests" />
   </ItemGroup>
 
 </Project>

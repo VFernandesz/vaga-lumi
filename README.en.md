@@ -46,7 +46,8 @@ the features listed above are not. [`docs/PLAN.md`](docs/PLAN.md) tracks the six
 | Docker Compose: api, worker, PostgreSQL, web | done |
 | Next.js app, strict TypeScript, CSP with a nonce | done |
 
-Phase 0 is complete. Phase 1 is authentication.
+Phase 0 is complete. Phase 1 is under way: per-`UserId` scoping and the encrypted token at rest
+are in; the login itself is not.
 
 ## How it is built
 
@@ -120,11 +121,21 @@ pinned to a single feed with source mapping. A known vulnerability in a direct *
 package fails the build. GitHub Actions are pinned by commit SHA, because a tag can be moved and a
 SHA cannot.
 
+**Personal data.** Every personal entity is filtered by `UserId` through an EF Core global query
+filter, and writes have a guard of their own: nothing is written without an authenticated user, and
+nobody changes or deletes another user's row. Tests against a real PostgreSQL prove both halves. The
+case that would leak silently has a test to itself: a filter that captured the user's id instead of
+reading it per query would pass the obvious test and then serve the first user's data to everyone
+after them.
+
+**The Rebase token.** Validated against a route that requires a token before it is stored, encrypted
+with ASP.NET Data Protection, and never returned by the API — no code path reads it back out to a
+caller. The keys live in a volume, not in the image and not in the database. What that protects,
+stated without overselling it: a database dump or a leaked backup, not a host already compromised.
+
 **Main is protected.** Pull request required, six checks green, linear history, no force pushes.
 
-Coming with authentication: the Rebase token encrypted at rest and never returned by the API, a
-global `UserId` filter on every personal entity, and a test proving one user cannot read another's
-data. Reporting channel in [`SECURITY.md`](SECURITY.md).
+Reporting channel in [`SECURITY.md`](SECURITY.md).
 
 ## License
 

@@ -76,7 +76,8 @@ A sincronização roda duas vezes por dia, logo depois das varreduras da Rebase 
 
 | Endpoint | Uso no projeto |
 | --- | --- |
-| `GET /api/v1/meta` | Verificação de saúde e limites antes de cada sincronização (não exige token) |
+| `GET /api/v1/meta` | Verificação de saúde e limites antes de cada sincronização (não exige token, por isso **não serve para validar token**) |
+| `GET /api/v1/eu/skills` | Sonda do token: rota pequena, ligada à conta e protegida por token |
 | `GET /api/v1/agent/jobs` | Carga principal: vagas com o anúncio completo |
 | `GET /api/v1/jobs/{slug}` | Reprocessar uma vaga específica |
 | `GET /api/v1/companies` | Dados das empresas |
@@ -95,7 +96,10 @@ A sincronização roda duas vezes por dia, logo depois das varreduras da Rebase 
 
 - Cliente HTTP tipado (`IHttpClientFactory`) com Polly: timeout, retentativa com *backoff* exponencial e *jitter* só para 5xx e falhas de rede, e *circuit breaker*.
 - Limite de 60 chamadas por minuto por conta: um *rate limiter* local (token bucket) mantém margem, e o cabeçalho `X-RateLimit-Remaining` reduz o ritmo quando chega perto de zero. Resposta 429 respeita `Retry-After`.
-- 401 ou 403 interrompem a rodada e marcam a credencial como inválida: não adianta repetir. O 403 costuma indicar que a conta deixou de aceitar os e-mails "Novidades".
+- 401 e 403 interrompem a rodada, mas **não significam a mesma coisa** e não recebem o mesmo tratamento:
+  - **401** é token ausente, inválido ou revogado. A credencial é marcada como inválida e a tela pede um token novo.
+  - **403** é token *válido* numa conta sem acesso ao catálogo pela API — em geral porque a conta deixou de aceitar os e-mails "Novidades". A documentação diz explicitamente que gerar outro token não resolve, então a credencial **continua válida** e a mensagem manda ajustar a conta. Marcá-la como inválida mandaria a pessoa trocar um token que funciona.
+  - **429** e **5xx** não dizem nada sobre o token: a rodada para, a credencial fica como está.
 - Tudo o que vem da API é tratado como entrada não confiável: validação de esquema, tamanho máximo de campos e sanitização do Markdown do anúncio antes de renderizar.
 
 **Escrita na Rebase** (acompanhar, ocultar, externas) passa por uma fila *outbox* no banco: a ação vale no painel na hora e é enviada à Rebase em segundo plano, com retentativa.
@@ -158,8 +162,8 @@ O código é público, então a segurança não pode depender de segredo no cód
 **Segredos e criptografia**
 
 - Local: `dotnet user-secrets` e `.env` fora do Git; o repositório só tem `.env.example` com valores falsos.
-- Token da Rebase cifrado com ASP.NET Data Protection; as chaves de proteção ficam fora do repositório, com `KeyVersion` para rotação.
-- HTTPS também local, com o certificado de desenvolvimento do .NET; HSTS quando houver publicação.
+- Token da Rebase cifrado com ASP.NET Data Protection, validado numa rota protegida antes de ser gravado e nunca devolvido pela API. As chaves de proteção ficam num volume (`dpkeys`), fora do repositório e fora da imagem; a rotação é resolvida pelo próprio payload, que carrega o id da chave, e `KeyVersion` registra o *esquema* de cifragem, não a chave. Detalhes e o alcance real da proteção em [adr/0006](adr/0006-third-party-tokens-at-rest.md).
+- Sem TLS no ambiente local: `http://localhost` é origem segura no navegador, então o cookie `Secure` funciona sem certificado. HSTS e `UseHttpsRedirection` entram quando houver publicação. Decidido em [adr/0005](adr/0005-no-local-tls.md).
 - Numa publicação futura: o gerenciador de segredos do provedor de nuvem, nunca segredo em imagem ou em disco.
 
 **Front-end**
@@ -207,7 +211,7 @@ A API é versionada em `/api/v1`, publica o OpenAPI e exige sessão em todas as 
 | `GET /health/live` | Processo de pé e servindo | Sem dados internos na resposta |
 | `GET /health/ready` (Fase 1) | Pronto para receber tráfego: checa o PostgreSQL | Só entra com um check de verdade; sonda sem check mente por omissão |
 | `GET /auth/login`, `POST /auth/logout`, `GET /auth/me` | Sessão por cookie, OAuth 2.0 com o GitHub | Logout exige antiforgery |
-| `PUT /me/credentials/rebase` | Salva ou troca o token da Rebase | Só escrita; valida o token em `/meta` antes de cifrar e gravar |
+| `PUT /me/credentials/rebase` | Salva ou troca o token da Rebase | Só escrita; valida o token numa rota protegida (`/eu/skills`) antes de cifrar e gravar. Nunca devolve o token, nem cifrado |
 | `DELETE /me/credentials/rebase` | Remove o token | Registrado no `AuditLog` |
 | `GET /jobs` | Lista com nota e filtros (`minScore`, `skill`, `level`, `contract`, `status`, `page`) | Tamanho de página com teto |
 | `GET /jobs/{slug}` | Detalhe com motivo da nota | Markdown já sanitizado |
@@ -291,7 +295,7 @@ Seis fases em sequência; cada uma termina com algo demonstrável e com os contr
 **Fase 1 — Autenticação e credenciais** (pronta quando eu logo e salvo o token cifrado)
 
 - [ ] Login OAuth com o GitHub, cookie BFF, antiforgery e lista de e-mails permitidos
-- [ ] Tela e endpoint para salvar o token da Rebase, validado em `/meta` e cifrado
+- [ ] Tela e endpoint para salvar o token da Rebase, validado em `/eu/skills` e cifrado (cifragem, sonda e armazenamento prontos; a rota HTTP e a tela dependem do login)
 - [x] Filtro global por `UserId` e teste de BOLA
 - [ ] Serilog com máscara de dados sensíveis
 

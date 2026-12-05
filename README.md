@@ -47,7 +47,8 @@ funcionalidades acima, não. O [`docs/PLAN.md`](docs/PLAN.md) acompanha as seis 
 | Docker Compose: api, worker, PostgreSQL, web | pronto |
 | App Next.js, TypeScript estrito, CSP com nonce | pronto |
 
-A Fase 0 está completa. A Fase 1 é a autenticação.
+A Fase 0 está completa. A Fase 1 está em andamento: o escopo por `UserId` e o token cifrado em
+repouso já entraram; falta o login em si.
 
 ## Como é construído
 
@@ -120,12 +121,21 @@ a uma única fonte, com mapeamento por pacote. Uma vulnerabilidade conhecida em 
 *ou* transitiva quebra o build. As GitHub Actions são fixadas por SHA de commit, porque tag pode ser
 movida e SHA não.
 
+**Dados pessoais.** Toda entidade pessoal é filtrada por `UserId` num filtro global do EF Core, e
+a escrita tem a sua própria guarda: sem usuário autenticado nada é gravado, e ninguém altera ou
+apaga a linha de outro. Testes contra um PostgreSQL de verdade provam as duas metades. O caso que
+vazaria em silêncio tem teste próprio: um filtro que capturasse o id do usuário em vez de lê-lo por
+consulta passaria no teste óbvio e serviria os dados do primeiro usuário a todos os seguintes.
+
+**O token da Rebase.** Validado numa rota que exige token antes de ser gravado, cifrado com ASP.NET
+Data Protection e nunca devolvido pela API — não existe caminho de código que o leia de volta para
+quem chama. As chaves ficam num volume, não na imagem nem no banco. O que isso protege, dito sem
+exagero: um dump do banco ou um backup vazado, não uma máquina já comprometida.
+
 **A `main` é protegida.** Pull request obrigatório, seis checks verdes, história linear, sem
 force-push.
 
-Chegam junto com a autenticação: o token da Rebase cifrado em repouso e nunca devolvido pela API,
-filtro global por `UserId` em toda entidade pessoal, e um teste provando que um usuário não lê o
-dado de outro. Canal de reporte no [`SECURITY.md`](SECURITY.md).
+Canal de reporte no [`SECURITY.md`](SECURITY.md).
 
 ## Licença
 

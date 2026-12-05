@@ -199,6 +199,26 @@ The repository contains `.env.example` with placeholders and nothing else. Three
 gitleaks as a pre-commit hook, gitleaks again in CI (the hook only runs in clones that enabled it),
 and GitHub secret scanning with push protection.
 
+### The Rebase token
+
+The only secret the application stores on a user's behalf, so it is the one with a mechanism rather
+than a rule. It is proven against the provider before it is encrypted, encrypted before it is
+written, and there is no code path that reads it back out to a caller: `IProviderCredentialStore`
+has no method that returns a token or a ciphertext, which is the control — an interface that cannot
+express "give me the token" cannot be talked into it. What a screen can ask for is the timestamp of
+the last successful validation.
+
+The plaintext is carried in `ProviderToken`, whose `ToString` returns `***`. Masking in the logger
+is still required; this is the half that does not depend on remembering to configure it, since
+interpolating the token into a message yields the mask and reading the real value takes an explicit
+`Reveal()` call that shows up in a diff.
+
+Keys live in the `dpkeys` volume, not in the image and not in the database — storing them next to
+the rows they protect would make the encryption decorative. The scope of the protection and the two
+silent failures that shaped the setup are in
+[adr/0006](adr/0006-third-party-tokens-at-rest.md); the short version is that the tokens are
+protected against a leaked database and not against a compromised host.
+
 ## Build and verification
 
 ```mermaid

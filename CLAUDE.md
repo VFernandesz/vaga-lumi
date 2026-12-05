@@ -116,4 +116,8 @@ If a request conflicts with these rules, stop and say so instead of working arou
 - Base: `https://rebasedev.com.br/api/v1` — OpenAPI at `/api/v1/openapi.json`; guide at `https://rebasedev.com.br/jobs/llms.txt`
 - Auth: `Authorization: Bearer <personal token>`; limit 60 calls/min per account (`X-RateLimit-Remaining`)
 - Main endpoints: `/meta` (no token), `/agent/jobs`, `/jobs/{slug}`, `/companies`, `/eu/vagas`, `/eu/ocultas`, `/eu/externas`, `/eu/skills`
+- `/meta` needs no token, so it cannot validate one — it answers 200 for any string and for none.
+  Token validation uses `/eu/skills`. There is no introspection endpoint. See `docs/adr/0006`.
+- 401 means a bad token; 403 means a valid token on an account without catalogue access, which a new
+  token does not fix. Never treat them alike.
 - Catalog refreshes at 06:00 and 18:00 (America/Sao_Paulo). Never republish the catalog; each instance uses its own token.

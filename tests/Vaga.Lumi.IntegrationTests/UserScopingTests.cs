@@ -238,4 +238,44 @@ public sealed class UserScopingTests : IAsyncLifetime
 
         Assert.DoesNotContain(alice.ToString(), exception.Message, StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>
+    /// The case the read filter cannot cover. Loading a row before deleting it goes through the
+    /// filter, so it is always the caller's own — but the usual shortcut skips the load entirely:
+    /// attach a stub carrying only the id and mark it Deleted. No query runs, so no filter runs, and
+    /// the delete would reach another user's row. The write guard has to cover Deleted for that
+    /// reason, and this test is what keeps it covering it.
+    /// </summary>
+    [Fact]
+    public async Task AUser_CannotDeleteAnotherUsersCredential_ByAttachingAStub()
+    {
+        var (alice, bob) = await SeedAsync();
+
+        Guid credentialId;
+
+        using (var asAlice = CreateContext(alice))
+        {
+            credentialId = (await asAlice.ProviderCredentials
+                .SingleAsync(TestContext.Current.CancellationToken)).Id;
+        }
+
+        using var asBob = CreateContext(bob);
+
+        // Bob never queried the row, so he never had to be allowed to see it.
+        var stub = asBob.ProviderCredentials.Attach(
+            (ProviderCredential)System.Runtime.CompilerServices.RuntimeHelpers
+                .GetUninitializedObject(typeof(ProviderCredential)));
+        asBob.Entry(stub.Entity).Property(credential => credential.Id).CurrentValue = credentialId;
+        stub.State = EntityState.Deleted;
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => asBob.SaveChangesAsync(TestContext.Current.CancellationToken));
+
+        Assert.Contains("belongs to another user", exception.Message, StringComparison.Ordinal);
+
+        // And the row is still there.
+        using var check = CreateContext(alice);
+        Assert.NotNull(await check.ProviderCredentials
+            .SingleOrDefaultAsync(TestContext.Current.CancellationToken));
+    }
 }

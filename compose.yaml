@@ -38,6 +38,15 @@ services:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
       ASPNETCORE_HTTP_PORTS: 8080
       ConnectionStrings__Default: Host=db;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
+      # Where the Data Protection key ring lives. Not a secret and not in .env: it is a path
+      # inside the container, fixed by the volume below.
+      DataProtection__KeysDirectory: /keys
+    volumes:
+      # The key ring that encrypts the stored Rebase tokens. It has to outlive the container:
+      # losing it does not lose the rows, it makes them undecryptable, and the user has to
+      # paste the token again. read_only above covers the root filesystem; a volume stays
+      # writable, which is why the keys go in one rather than under /tmp.
+      - dpkeys:/keys
     ports:
       # Bound to 127.0.0.1: not reachable from the local network.
       - '127.0.0.1:${API_PORT:-8080}:8080'
@@ -98,3 +107,4 @@ services:
 
 volumes:
   pgdata:
+  dpkeys:
