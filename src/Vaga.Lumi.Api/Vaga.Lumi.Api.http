@@ -4,8 +4,3 @@ GET {{Vaga.Lumi.Api_HostAddress}}/health/live
 Accept: text/plain
 
 ###
-
-GET {{Vaga.Lumi.Api_HostAddress}}/health/ready
-Accept: text/plain
-
-###
