@@ -93,8 +93,8 @@ flowchart LR
     end
 
     Browser -->|"127.0.0.1:3000"| Web
-    Browser -->|"127.0.0.1:8080"| Api
-    Web -->|"server-side only"| Api
+    Browser -.->|"127.0.0.1:8080<br/>development only"| Api
+    Web -->|"/api/* forwarded<br/>server-side"| Api
     Api --> Db
     Worker --> Db
     Worker -.->|"planned"| Rebase
@@ -121,8 +121,11 @@ Both .NET services run from chiseled images — no shell, no package manager —
 Next.js standalone output as `node` (`uid 1000`) under the same restrictions; its only writable
 paths are `/tmp` and the `.next/cache` tmpfs that Next.js needs at runtime.
 
-The browser never talks to the Rebase API or to an LLM provider. Secrets stay on the server side:
-that is the whole point of the BFF shape, and it is why `web` reaches `api` and nothing else.
+The browser never talks to the Rebase API or to an LLM provider, and it reaches one origin only —
+`web`. Requests under `/api/*` are forwarded to `api` inside the compose network, so there is no
+second origin and no CORS; `api`'s published port is a development convenience, not part of the
+browser's path ([adr/0004](adr/0004-session-shape-and-single-origin.md)). Secrets stay on the
+server side: that is the whole point of the BFF shape.
 `API_BASE_URL` is deliberately not a `NEXT_PUBLIC_*` variable — that prefix would inline the
 API's address into the browser bundle. `web/src/lib/api.ts` is the only module that calls the API,
 and it maps the response onto a closed set of values, so a surprising payload never reaches the
