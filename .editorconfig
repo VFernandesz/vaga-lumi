@@ -19,5 +19,13 @@ dotnet_style_require_accessibility_modifiers = always:warning
 [tests/**/*.cs]
 dotnet_diagnostic.CA1707.severity = none
 
+# EF Core scaffolds migrations with a block-scoped namespace and its own layout. Holding generated
+# code to the hand-written style rules would mean editing every migration after generating it, which
+# is how a migration gets quietly rewritten and stops matching the snapshot. The code is still
+# compiled and still analysed for correctness; only the style rules are relaxed.
+[**/Persistence/Migrations/*.cs]
+csharp_style_namespace_declarations = file_scoped:silent
+dotnet_diagnostic.IDE0161.severity = none
+
 [*.{csproj,props,targets}]
 indent_size = 2

@@ -51,13 +51,29 @@ Dependency rule: Domain ← Application ← Infrastructure / Api / Worker. Domai
 ## Commands
 
 ```
+dotnet tool restore             # dotnet-ef is a local tool, pinned in dotnet-tools.json
 dotnet restore --locked-mode    # lockfiles are committed; CI must restore in locked mode
 dotnet build                    # warnings are errors
-dotnet test                     # xUnit v3 on Microsoft.Testing.Platform
+dotnet test                     # xUnit v3 on Microsoft.Testing.Platform; needs Docker (Testcontainers)
 dotnet format --verify-no-changes
 docker compose up -d            # api, worker, web, db
 cd web && npm ci && npm run lint && npm run typecheck && npm test && npm run build
 ```
+
+Migrations, which live in `src/Vaga.Lumi.Infrastructure/Persistence/Migrations`:
+
+```
+dotnet ef migrations add <Name> --project src/Vaga.Lumi.Infrastructure --output-dir Persistence/Migrations
+dotnet ef database update --project src/Vaga.Lumi.Infrastructure --connection "<connection string>"
+```
+
+Adding a migration needs no database and no configuration: `AppDbContextFactory` supplies a
+design-time context. Applying one is a separate step and never happens at application start-up —
+two instances starting together would race for the same migration.
+
+Run `dotnet format` after generating a migration: EF Core emits CRLF and a UTF-8 BOM, which the
+`.editorconfig` rejects. The style rules are relaxed for `**/Persistence/Migrations/*.cs`, since
+holding generated code to them would mean hand-editing every migration away from its snapshot.
 
 Update this section when commands change.
 

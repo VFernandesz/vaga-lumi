@@ -206,7 +206,7 @@ A API é versionada em `/api/v1`, publica o OpenAPI e exige sessão em todas as 
 | --- | --- | --- |
 | `GET /health/live` | Processo de pé e servindo | Sem dados internos na resposta |
 | `GET /health/ready` (Fase 1) | Pronto para receber tráfego: checa o PostgreSQL | Só entra com um check de verdade; sonda sem check mente por omissão |
-| `GET /auth/login`, `POST /auth/logout`, `GET /auth/me` | Sessão OIDC | Logout exige antiforgery |
+| `GET /auth/login`, `POST /auth/logout`, `GET /auth/me` | Sessão por cookie, OAuth 2.0 com o GitHub | Logout exige antiforgery |
 | `PUT /me/credentials/rebase` | Salva ou troca o token da Rebase | Só escrita; valida o token em `/meta` antes de cifrar e gravar |
 | `DELETE /me/credentials/rebase` | Remove o token | Registrado no `AuditLog` |
 | `GET /jobs` | Lista com nota e filtros (`minScore`, `skill`, `level`, `contract`, `status`, `page`) | Tamanho de página com teto |
@@ -271,7 +271,7 @@ Nenhum código chega à `main` sem passar por build, testes e varreduras de segu
 1. Pull request: build .NET e Next.js, testes, cobertura, lint (`dotnet format`, ESLint), Gitleaks, CodeQL, auditoria de pacotes.
 2. Merge na `main`: build das imagens, Trivy e publicação no GitHub Container Registry.
 3. ZAP *baseline scan* contra a aplicação rodando no próprio CI, com Docker Compose.
-4. Deploy: fora do escopo por enquanto; quando existir, usa OIDC (sem chave guardada no GitHub) e migrações em passo separado.
+4. Deploy: fora do escopo por enquanto; quando existir, usa o OIDC do GitHub Actions (sem chave guardada no GitHub) e migrações em passo separado. Esse OIDC é real e não tem relação com o login de usuário, que é OAuth 2.0 puro — ver [GLOSSARY.md](GLOSSARY.md#oidc).
 
 **Regras do repositório:** `main` protegida, PR obrigatório, checks obrigatórios, Dependabot semanal, README com diagrama e GIF de demonstração, ADRs curtos em `docs/adr` para as decisões de arquitetura.
 
@@ -290,7 +290,7 @@ Seis fases em sequência; cada uma termina com algo demonstrável e com os contr
 
 **Fase 1 — Autenticação e credenciais** (pronta quando eu logo e salvo o token cifrado)
 
-- [ ] Login OIDC, cookie BFF, antiforgery e lista de e-mails permitidos
+- [ ] Login OAuth com o GitHub, cookie BFF, antiforgery e lista de e-mails permitidos
 - [ ] Tela e endpoint para salvar o token da Rebase, validado em `/meta` e cifrado
 - [ ] Filtro global por `UserId` e teste de BOLA
 - [ ] Serilog com máscara de dados sensíveis

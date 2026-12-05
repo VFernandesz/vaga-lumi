@@ -1,7 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <!-- Design-time only: migration scaffolding. PrivateAssets keeps it out of the runtime output. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Vaga.Lumi.Application\Vaga.Lumi.Application.csproj" />
+    <ProjectReference Include="..\Vaga.Lumi.Domain\Vaga.Lumi.Domain.csproj" />
   </ItemGroup>
 
 </Project>
