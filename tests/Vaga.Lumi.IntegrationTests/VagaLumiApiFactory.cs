@@ -57,6 +57,10 @@ internal sealed class VagaLumiApiFactory(string connectionString, Guid? signedIn
             return;
         }
 
+        // Read before the lambda rather than inside it. The guard above settles it, but a nullable
+        // captured by a closure cannot be proven non-null at the point the closure runs.
+        var userId = signedInAs.Value;
+
         // Only when a test asks for it. By default the host authenticates the real way, through
         // the cookie and the session table, so a test that forgets to opt in cannot end up
         // accidentally authenticated.
@@ -67,7 +71,7 @@ internal sealed class VagaLumiApiFactory(string connectionString, Guid? signedIn
                     StubAuthenticationHandler.SchemeName,
                     options =>
                     {
-                        options.UserId = signedInAs.Value;
+                        options.UserId = userId;
                         options.Email = AllowedEmail;
                     });
 

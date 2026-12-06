@@ -41,9 +41,12 @@ builder.Services.AddAntiforgery(options =>
     // runs behind TLS. The cookie is one half of a double submit and carries no authority alone.
     options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
 
-    // Readable by script on purpose, unlike the session cookie: the double-submit pattern needs
-    // the page to read one half and send it back.
-    options.Cookie.HttpOnly = false;
+    // HttpOnly, like the session cookie. An earlier version of this cleared the flag, on the
+    // reasoning that a double submit needs the page to read one half back. That is the Angular
+    // XSRF-TOKEN design, not this one: the page gets its request token from the body of
+    // GET /auth/antiforgery, and this cookie holds the other half, which only the server compares.
+    // Nothing reads it from script, so letting script read it was exposure bought for nothing.
+    options.Cookie.HttpOnly = true;
 });
 
 builder.Services.AddRateLimiter(options =>

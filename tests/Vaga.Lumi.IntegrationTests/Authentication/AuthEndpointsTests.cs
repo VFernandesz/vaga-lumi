@@ -181,7 +181,7 @@ public sealed class AuthEndpointsTests
     /// own, and the page needs it before it can make its first state-changing call.
     /// </summary>
     [Fact]
-    public async Task AntiforgeryToken_IsIssued_WithACookieTheScriptCanRead()
+    public async Task AntiforgeryToken_IsIssued_WithACookieTheScriptCannotRead()
     {
         using var factory = new VagaLumiApiFactory(VagaLumiApiFactory.UnreachableDatabase);
         using var client = CreateClient(factory);
@@ -197,8 +197,9 @@ public sealed class AuthEndpointsTests
 
         var cookie = AntiforgeryCookie(response);
 
-        // Readable by script on purpose: the double submit needs the page to send it back.
-        Assert.DoesNotContain("httponly", cookie, StringComparison.OrdinalIgnoreCase);
+        // The page reads its token from the response body, never from this cookie, so the cookie
+        // stays HttpOnly. Anything else hands the pair's other half to any script on the page.
+        Assert.Contains("httponly", cookie, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("samesite=lax", cookie, StringComparison.OrdinalIgnoreCase);
     }
 
