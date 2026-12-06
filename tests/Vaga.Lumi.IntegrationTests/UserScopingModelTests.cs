@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Vaga.Lumi.Domain;
+using Vaga.Lumi.Domain.Users;
 using Vaga.Lumi.Infrastructure.Persistence;
 
 namespace Vaga.Lumi.IntegrationTests;
@@ -39,6 +40,19 @@ public sealed class UserScopingModelTests
     }
 
     /// <summary>
+    /// Entities that carry a <c>UserId</c> and stay outside the filter on purpose. The list is here,
+    /// in the test, so adding one is a visible decision with a reason attached rather than a test
+    /// that quietly keeps passing.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="UserSession"/> is read in order to discover who the caller is, so a filter
+    /// comparing against the current user would need the answer it is being asked to produce. Its
+    /// protection is a 256-bit random primary key that is never derived from the user: reaching a
+    /// row means already holding the session key. Asserted in <c>UserSessionStoreTests</c>.
+    /// </remarks>
+    private static readonly string[] IntentionallyUnfiltered = [nameof(UserSession)];
+
+    /// <summary>
     /// The inverse direction: an entity that carries a UserId but forgot the interface would get no
     /// filter and no write check, and nothing else would notice.
     /// </summary>
@@ -51,9 +65,41 @@ public sealed class UserScopingModelTests
             .Where(entity => entity.FindProperty(nameof(IUserOwned.UserId)) is not null)
             .Where(entity => !typeof(IUserOwned).IsAssignableFrom(entity.ClrType))
             .Select(entity => entity.ClrType.Name)
+            .Where(name => !IntentionallyUnfiltered.Contains(name, StringComparer.Ordinal))
             .ToArray();
 
         Assert.Empty(missingMarker);
+    }
+
+    /// <summary>
+    /// Keeps the exemption list honest in the other direction: an entry that no longer names a real
+    /// entity would silently widen the exemption for whatever is added next under that name.
+    /// </summary>
+    [Fact]
+    public void EveryExemptedEntity_StillExists()
+    {
+        using var context = CreateContext();
+
+        var known = context.Model.GetEntityTypes()
+            .Select(entity => entity.ClrType.Name)
+            .ToArray();
+
+        Assert.Empty(IntentionallyUnfiltered.Except(known, StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    /// And that the exemption is not doing more than it says: an exempted entity must still be
+    /// unfiltered for the stated reason, not accidentally filtered and the list left stale.
+    /// </summary>
+    [Fact]
+    public void UserSession_IsNotFiltered()
+    {
+        using var context = CreateContext();
+
+        var session = context.Model.FindEntityType(typeof(UserSession));
+
+        Assert.NotNull(session);
+        Assert.Empty(session.GetDeclaredQueryFilters());
     }
 
     /// <summary>
@@ -65,7 +111,7 @@ public sealed class UserScopingModelTests
     {
         using var context = CreateContext();
 
-        var user = context.Model.FindEntityType(typeof(Domain.Users.User));
+        var user = context.Model.FindEntityType(typeof(User));
 
         Assert.NotNull(user);
         Assert.Empty(user.GetDeclaredQueryFilters());

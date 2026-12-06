@@ -145,11 +145,11 @@ O código é público, então a segurança não pode depender de segredo no cód
 
 **Autenticação e sessão**
 
-- Login com GitHub (OAuth) no ASP.NET Core; sem senha própria, então não há senha para vazar.
-- Lista de e-mails permitidos no MVP: qualquer outra conta recebe 403, mesmo autenticada.
+- Login com GitHub (OAuth 2.0 puro — um app OAuth do GitHub não emite `id_token`, então OIDC não se aplica) no ASP.NET Core; sem senha própria, então não há senha para vazar.
+- Lista de e-mails permitidos no MVP: qualquer outra conta é recusada, mesmo autenticada. Só e-mail **verificado** conta — qualquer pessoa pode *adicionar* um endereço a uma conta do GitHub, mas só quem recebe o e-mail consegue verificá-lo, e aceitar um não verificado deixaria um estranho reivindicar o endereço do dono. A lista vazia não libera ninguém.
 - Padrão BFF: o back-end .NET guarda a sessão em cookie `HttpOnly; Secure; SameSite=Lax`, e o Next.js nunca manipula tokens. O navegador alcança uma única origem, o `web`; o que vai para `/api/*` é repassado ao `api` dentro da rede do Compose, então não há CORS ([ADR 0004](adr/0004-session-shape-and-single-origin.md)).
 - Antiforgery do ASP.NET Core em toda requisição que altera estado.
-- Sessão com expiração deslizante curta e logout que invalida no servidor.
+- Sessão com expiração deslizante curta e logout que invalida **no servidor**: o cookie carrega só uma chave de sessão e o ticket fica numa tabela, então apagar a linha derruba a sessão para quem tiver uma cópia do cookie. O cookie padrão do ASP.NET Core não faz isso — ele *é* a sessão — e era uma propriedade que este documento afirmava sem o código ter. Resolvido com `ITicketStore` em [adr/0007](adr/0007-github-login-and-server-side-sessions.md).
 
 **Autorização e API**
 
@@ -210,7 +210,8 @@ A API é versionada em `/api/v1`, publica o OpenAPI e exige sessão em todas as 
 | --- | --- | --- |
 | `GET /health/live` | Processo de pé e servindo | Sem dados internos na resposta |
 | `GET /health/ready` (Fase 1) | Pronto para receber tráfego: checa o PostgreSQL | Só entra com um check de verdade; sonda sem check mente por omissão |
-| `GET /auth/login`, `POST /auth/logout`, `GET /auth/me` | Sessão por cookie, OAuth 2.0 com o GitHub | Logout exige antiforgery |
+| `GET /auth/login`, `POST /auth/logout`, `GET /auth/me` | Sessão por cookie, OAuth 2.0 com o GitHub | Logout exige antiforgery. O login tem rate limit próprio e só aceita retorno para um caminho desta origem |
+| `GET /auth/antiforgery` | Entrega o token que o front devolve em `X-CSRF-TOKEN` | Sem autoridade própria: é uma das metades do *double submit* |
 | `PUT /me/credentials/rebase` | Salva ou troca o token da Rebase | Só escrita; valida o token numa rota protegida (`/eu/skills`) antes de cifrar e gravar. Nunca devolve o token, nem cifrado |
 | `DELETE /me/credentials/rebase` | Remove o token | Registrado no `AuditLog` |
 | `GET /jobs` | Lista com nota e filtros (`minScore`, `skill`, `level`, `contract`, `status`, `page`) | Tamanho de página com teto |
@@ -294,7 +295,7 @@ Seis fases em sequência; cada uma termina com algo demonstrável e com os contr
 
 **Fase 1 — Autenticação e credenciais** (pronta quando eu logo e salvo o token cifrado)
 
-- [ ] Login OAuth com o GitHub, cookie BFF, antiforgery e lista de e-mails permitidos
+- [x] Login OAuth com o GitHub, cookie BFF, antiforgery e lista de e-mails permitidos
 - [ ] Tela e endpoint para salvar o token da Rebase, validado em `/eu/skills` e cifrado (cifragem, sonda e armazenamento prontos; a rota HTTP e a tela dependem do login)
 - [x] Filtro global por `UserId` e teste de BOLA
 - [ ] Serilog com máscara de dados sensíveis

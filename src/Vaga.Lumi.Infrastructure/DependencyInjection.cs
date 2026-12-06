@@ -70,6 +70,8 @@ public static class DependencyInjection
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<ProviderCredentialProtector>();
         services.AddScoped<IProviderCredentialStore, ProviderCredentialStore>();
+        services.AddScoped<IUserSessionStore, UserSessionStore>();
+        services.AddScoped<IUserAccountStore, UserAccountStore>();
 
         return services;
     }

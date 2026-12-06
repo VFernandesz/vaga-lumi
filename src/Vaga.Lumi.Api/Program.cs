@@ -1,3 +1,5 @@
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
 using Vaga.Lumi.Api.Authentication;
@@ -21,6 +23,45 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
 
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddVagaLumiAuthentication(builder.Configuration);
+
+builder.Services.AddAntiforgery(options =>
+{
+    // The browser sends the token in a header, not a form field: this application posts JSON.
+    options.HeaderName = "X-CSRF-TOKEN";
+    options.Cookie.Name = "vagalumi.antiforgery";
+    options.Cookie.SameSite = SameSiteMode.Lax;
+
+    // SameAsRequest, where the session cookie uses Always, and the difference is forced rather
+    // than chosen. The antiforgery system does not merely set the flag: it checks the request
+    // scheme and throws "the current request is not an SSL request" when the policy is Always over
+    // plain HTTP. There is no TLS locally (adr/0005), so Always would make every state-changing
+    // call fail with a 500 in exactly the configuration the project ships. SameAsRequest tracks
+    // the real scheme, which UseForwardedHeaders fills in, so it becomes Secure the moment this
+    // runs behind TLS. The cookie is one half of a double submit and carries no authority alone.
+    options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+
+    // Readable by script on purpose, unlike the session cookie: the double-submit pattern needs
+    // the page to read one half and send it back.
+    options.Cookie.HttpOnly = false;
+});
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+    // Stricter on login than anywhere else, as the plan asks. Keyed by remote address because
+    // there is no user yet: whoever is hammering the login has not identified themselves.
+    options.AddPolicy(AuthEndpoints.LoginRateLimitPolicy, http =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }));
+});
 
 // AddDbContextCheck opens a connection and runs a trivial query. That is the whole difference from
 // the probe removed in phase 0, which reported Healthy with PostgreSQL down because it had no
@@ -68,5 +109,7 @@ app.MapHealthChecks("/health/ready", new HealthCheckOptions
 {
     Predicate = check => check.Tags.Contains(readyTag),
 });
+
+app.MapAuthEndpoints();
 
 app.Run();
