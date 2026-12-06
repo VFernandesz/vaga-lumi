@@ -10,7 +10,7 @@ algum lugar; se não está aqui e você topou com ele, é lacuna desta página �
 
 | | |
 | --- | --- |
-| **Autenticação e sessão** | [OAuth 2.0](#oauth-20) · [OIDC](#oidc) · [BFF](#bff) · [HttpOnly, Secure, SameSite](#httponly-secure-samesite) · [Antiforgery / CSRF](#antiforgery-csrf) · [Lista de permissão](#lista-de-permissão-allow-list) · [Data Protection](#data-protection) |
+| **Autenticação e sessão** | [OAuth 2.0](#oauth-20) · [OIDC](#oidc) · [BFF](#bff) · [HttpOnly, Secure, SameSite](#httponly-secure-samesite) · [Antiforgery / CSRF](#antiforgery-csrf) · [Double submit](#double-submit-o-padrão-do-antiforgery) · [Lista de permissão](#lista-de-permissão-allow-list) · [E-mail verificado](#sonda-de-token-da-conta-e-mail-verificado) · [Ticket store](#ticket-store-sessão-no-servidor) · [Data Protection](#data-protection) |
 | **Autorização e dados pessoais** | [BOLA](#bola) · [Global query filter](#global-query-filter) · [DTO](#dto) · [FluentValidation](#fluentvalidation) |
 | **Navegador e conteúdo externo** | [CSP](#csp) · [nonce](#nonce) · [strict-dynamic](#strict-dynamic) · [XSS](#xss) · [Sanitização](#sanitização) · [SSRF](#ssrf) · [HSTS](#hsts) · [NEXT_PUBLIC_](#next_public_) |
 | **Observabilidade e erros** | [Serilog](#serilog) · [Log estruturado](#log-estruturado) · [Mascaramento](#mascaramento) · [ProblemDetails](#problemdetails) · [Liveness e readiness](#liveness-e-readiness) |
@@ -99,6 +99,36 @@ lista recebe 403 — autenticado e não autorizado são estados distintos.
 
 Detalhe que mete gente em apuros: o e-mail precisa estar **verificado** no provedor. Sem isso,
 qualquer pessoa cadastra o seu e-mail numa conta dela e entra.
+
+### Ticket store (sessão no servidor)
+
+Por padrão, o cookie de autenticação do ASP.NET Core **é** a sessão: ele carrega o "ticket" (as
+claims) cifrado, e o servidor não guarda nada. A consequência incomoda: `SignOutAsync` só pede ao
+navegador para apagar o cookie, então uma cópia feita antes continua valendo até expirar.
+
+Um *ticket store* inverte isso. O cookie carrega só uma chave; o ticket fica numa tabela. Sair
+apaga a linha, e a sessão morre para quem tiver a cópia. É o que o Vaga.Lumi faz, porque o plano
+já prometia "logout que invalida no servidor" — e essa promessa não se cumpre sozinha.
+
+O preço: um login escreve no banco e toda requisição autenticada lê uma linha.
+
+### Double submit (o padrão do antiforgery)
+
+O token de [antiforgery](#antiforgery-csrf) vem em duas metades que precisam combinar: uma num
+cookie e outra num cabeçalho (`X-CSRF-TOKEN`) que a página precisa ler e enviar de volta. Daí o
+cookie do antiforgery **não** ser `HttpOnly`, ao contrário do de sessão — ele não carrega
+autoridade nenhuma por si, só serve para ser conferido contra a outra metade.
+
+Um site atacante consegue fazer o navegador enviar o cookie, mas não consegue ler o valor dele para
+montar o cabeçalho, porque isso dependeria de contornar a [origem](#bff).
+
+### Sonda de token da conta (e-mail verificado)
+
+No GitHub, qualquer pessoa pode **adicionar** qualquer endereço de e-mail à própria conta; só quem
+recebe a mensagem consegue **verificar**. Por isso a
+[lista de permissão](#lista-de-permissão-allow-list) é conferida apenas contra endereços
+verificados: aceitar um não verificado deixaria um estranho
+digitar o e-mail do dono na conta dele e entrar como o dono.
 
 ### Data Protection
 

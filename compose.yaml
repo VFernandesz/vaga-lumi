@@ -41,6 +41,12 @@ services:
       # Where the Data Protection key ring lives. Not a secret and not in .env: it is a path
       # inside the container, fixed by the volume below.
       DataProtection__KeysDirectory: /keys
+      # GitHub OAuth app. The id is not a secret; the secret comes from .env and is never
+      # logged. Without both the API refuses to start, rather than failing at the first login.
+      Auth__ClientId: ${GITHUB_CLIENT_ID:?missing GITHUB_CLIENT_ID, copy .env.example to .env}
+      Auth__ClientSecret: ${GITHUB_CLIENT_SECRET:?missing GITHUB_CLIENT_SECRET, copy .env.example to .env}
+      # Who may sign in. Any other GitHub account is refused even after authenticating.
+      Auth__AllowedEmails__0: ${ALLOWED_EMAIL:?missing ALLOWED_EMAIL, copy .env.example to .env}
     volumes:
       # The key ring that encrypts the stored Rebase tokens. It has to outlive the container:
       # losing it does not lose the rows, it makes them undecryptable, and the user has to

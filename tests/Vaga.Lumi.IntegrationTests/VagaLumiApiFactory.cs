@@ -1,5 +1,9 @@
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Vaga.Lumi.IntegrationTests.Authentication;
 
 namespace Vaga.Lumi.IntegrationTests;
 
@@ -11,12 +15,18 @@ namespace Vaga.Lumi.IntegrationTests;
 /// without one. That is deliberate in the application, so the tests have to honour it rather than
 /// work around it.
 /// </remarks>
-internal sealed class VagaLumiApiFactory(string connectionString) : WebApplicationFactory<Program>
+internal sealed class VagaLumiApiFactory(string connectionString, Guid? signedInAs = null)
+    : WebApplicationFactory<Program>
 {
     /// <summary>
     /// Points at a port nothing listens on, with a one second timeout so a failing probe stays
     /// fast. Valid enough to configure Npgsql, impossible to connect to.
     /// </summary>
+    /// <summary>
+    /// The one address the test host lets in. Anything else is refused by the allow-list.
+    /// </summary>
+    internal const string AllowedEmail = "allowed@example.com";
+
     internal const string UnreachableDatabase =
         "Host=127.0.0.1;Port=1;Database=vagalumi;Username=vagalumi;Password=unused;Timeout=1";
 
@@ -35,5 +45,37 @@ internal sealed class VagaLumiApiFactory(string connectionString) : WebApplicati
         builder.UseSetting(
             "DataProtection:KeysDirectory",
             Path.Join(Path.GetTempPath(), "vaga-lumi-tests", Guid.NewGuid().ToString("n")));
+
+        // Login is validated at boot, so the host does not start without these. Values that are
+        // obviously not credentials: no test here completes a real GitHub exchange.
+        builder.UseSetting("Auth:ClientId", "test-client-id");
+        builder.UseSetting("Auth:ClientSecret", "test-client-secret");
+        builder.UseSetting("Auth:AllowedEmails:0", AllowedEmail);
+
+        if (signedInAs is null)
+        {
+            return;
+        }
+
+        // Only when a test asks for it. By default the host authenticates the real way, through
+        // the cookie and the session table, so a test that forgets to opt in cannot end up
+        // accidentally authenticated.
+        builder.ConfigureTestServices(services =>
+        {
+            services.AddAuthentication()
+                .AddScheme<StubAuthenticationOptions, StubAuthenticationHandler>(
+                    StubAuthenticationHandler.SchemeName,
+                    options =>
+                    {
+                        options.UserId = signedInAs.Value;
+                        options.Email = AllowedEmail;
+                    });
+
+            services.Configure<AuthenticationOptions>(options =>
+            {
+                options.DefaultAuthenticateScheme = StubAuthenticationHandler.SchemeName;
+                options.DefaultChallengeScheme = StubAuthenticationHandler.SchemeName;
+            });
+        });
     }
 }

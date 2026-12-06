@@ -46,8 +46,9 @@ the features listed above are not. [`docs/PLAN.md`](docs/PLAN.md) tracks the six
 | Docker Compose: api, worker, PostgreSQL, web | done |
 | Next.js app, strict TypeScript, CSP with a nonce | done |
 
-Phase 0 is complete. Phase 1 is under way: per-`UserId` scoping and the encrypted token at rest
-are in; the login itself is not.
+Phase 0 is complete. Phase 1 is under way: signing in with GitHub works, `UserId` scoping covers
+every personal entity, and the Rebase token is encrypted at rest. Still missing: the screen for
+saving that token, and masking of sensitive data in the logs.
 
 ## How it is built
 
@@ -86,12 +87,24 @@ secrets live, and what each project holds today versus what it will hold.
 Requires Docker. To work outside the containers you also need the .NET 10 SDK and Node 22.13+.
 
 ```bash
-cp .env.example .env     # placeholders work for a local run
+cp .env.example .env     # the stack starts on placeholders; signing in needs a GitHub app
 docker compose up -d
 ```
 
-Then open <http://127.0.0.1:3000>. The page reports whether it can reach the API, which it
-calls from the server — the browser never talks to the API directly.
+Then open <http://127.0.0.1:3000>. The page reports whether it can reach the API, and the browser
+reaches a single origin: whatever goes to `/api/*` is relayed to the API by the server, and the
+API's address never reaches the browser.
+
+**To be able to sign in**, create a GitHub OAuth app (*Settings → Developer settings → OAuth Apps*)
+with `http://localhost:3000/api/auth/callback` as the callback URL, and fill these in `.env`:
+
+| Variable | What it is |
+| --- | --- |
+| `GITHUB_CLIENT_ID` | The app's client id |
+| `GITHUB_CLIENT_SECRET` | The app's client secret. Never goes in the repository |
+| `ALLOWED_EMAIL` | The only e-mail allowed to sign in. Must be **verified** on the GitHub account |
+
+Without all three the API refuses to start, on purpose: there is no default for a credential.
 
 `docker compose down` stops it. Outside containers: `dotnet build`, `dotnet test`,
 `dotnet run --project src/Vaga.Lumi.Api`, and `cd web && npm ci && npm run dev`.
@@ -120,6 +133,14 @@ page uses `dangerouslySetInnerHTML`, and the API's address never reaches the bro
 pinned to a single feed with source mapping. A known vulnerability in a direct *or* transitive
 package fails the build. GitHub Actions are pinned by commit SHA, because a tag can be moved and a
 SHA cannot.
+
+**Sessions.** Login is GitHub, with no password of our own — there is no password here to leak.
+Only a **verified** address that is on the allow-list gets in: anyone can add an address to a
+GitHub account, but only the person who receives the mail can verify it. The session is an
+`HttpOnly` cookie carrying nothing but a key; the ticket lives on the server, so signing out ends
+the session even for someone who copied the cookie — which the framework's default cookie does not
+do. Every state-changing request needs an antiforgery token, checked by an explicit filter and not
+only by the middleware.
 
 **Personal data.** Every personal entity is filtered by `UserId` through an EF Core global query
 filter, and writes have a guard of their own: nothing is written without an authenticated user, and

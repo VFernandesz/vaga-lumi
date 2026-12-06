@@ -154,6 +154,34 @@ Migrations are not applied at start-up. They are a separate step, because two in
 together would race for the same migration. `AddInfrastructure` does refuse to start without a
 connection string: a service that boots without a database only moves the error to the first request.
 
+## Sessions
+
+Login is GitHub OAuth 2.0, and the session is a cookie that carries **only a session key**. The
+ticket itself lives in `UserSessions`, encrypted. That shape exists for one reason: signing out has
+to take effect on the server. With the framework's default the cookie *is* the session, so
+`SignOutAsync` asks the browser to drop it and a copied cookie keeps working until it expires.
+
+| Piece | Where it is | Note |
+| --- | --- | --- |
+| Session key | `HttpOnly`, `Secure`, `SameSite=Lax` cookie | 32 random bytes, base64url |
+| Ticket (claims) | `UserSessions.ProtectedTicket` | Data Protection, its own purpose |
+| Identity in the ticket | local user id + verified e-mail | nothing GitHub said survives |
+
+`UserSessions` is the one personal table with no query filter, and it cannot have one: it is read in
+order to discover who the caller is. What replaces the filter is the key — unguessable, never
+derived from the user — plus expiry enforced on every read rather than only by a cleanup job. The
+exemption from the model rule is a named list inside the test that enforces it, so a second one
+would have to be written down.
+
+The local account is keyed on the **verified e-mail**, not on GitHub's account id, because the
+allow-list is a list of addresses. Unverified addresses are filtered out before the allow-list is
+consulted, so an unverified match can never be why somebody gets in.
+
+Antiforgery is an explicit endpoint filter, not just `UseAntiforgery`: minimal APIs validate
+automatically only for form posts, so on a JSON API the middleware alone would sit in the pipeline
+and enforce nothing. [adr/0007](adr/0007-github-login-and-server-side-sessions.md) records the
+decisions, including a cost of the no-TLS choice that [adr/0005](adr/0005-no-local-tls.md) missed.
+
 ## Per-user scoping
 
 Security rule 3 requires every personal entity to be scoped by `UserId`. That is enforced on both

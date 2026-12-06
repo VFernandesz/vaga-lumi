@@ -126,6 +126,11 @@ jobs:
             echo "POSTGRES_USER=vagalumi"
             echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
             echo "ASPNETCORE_ENVIRONMENT=Development"
+            # The API validates these at boot, so the stack will not start without them.
+            # Not credentials for anything: no GitHub exchange happens in this job.
+            echo "GITHUB_CLIENT_ID=ci-not-a-real-client"
+            echo "GITHUB_CLIENT_SECRET=$(openssl rand -hex 24)"
+            echo "ALLOWED_EMAIL=ci@example.invalid"
           } > .env
 
       - name: Build images
@@ -181,6 +186,35 @@ jobs:
             exit 1
           fi
           echo "web answered with CSP, a nonce and no version disclosure"
+
+      # The login route is the one endpoint whose failure mode is a redirect, so a
+      # misconfigured scheme shows up as a 500 here rather than in a browser.
+      - name: Probe the login redirect
+        run: |
+          # One GET, not a HEAD: /auth/login is mapped for GET only, so curl --head answers
+          # 405 and the Location header never appears. %{redirect_url} reads the target
+          # without parsing headers.
+          read -r status target <<<"$(curl --silent --output /dev/null             --write-out '%{http_code} %{redirect_url}' "http://127.0.0.1:8080/auth/login")"
+          echo "status=$status"
+          case "$status" in
+            30*) ;;
+            *) echo "::error::/auth/login answered $status instead of a redirect"; exit 1 ;;
+          esac
+          # The target itself is not echoed: it carries the OAuth state parameter.
+          case "$target" in
+            https://github.com/login/oauth/authorize\?*) ;;
+            *) echo "::error::/auth/login did not redirect to GitHub's authorize endpoint"; exit 1 ;;
+          esac
+          echo "login redirects to GitHub's authorize endpoint"
+
+      - name: Confirm an unauthenticated call is refused
+        run: |
+          status=$(curl --silent --output /dev/null --write-out "%{http_code}"             "http://127.0.0.1:8080/auth/me")
+          [ "$status" = "401" ] || {
+            echo "::error::/auth/me answered $status instead of 401"
+            exit 1
+          }
+          echo "/auth/me refuses an anonymous caller with 401, not a redirect"
 
       - name: Confirm the worker is up and the database is not exposed
         run: |

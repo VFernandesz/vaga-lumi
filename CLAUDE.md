@@ -89,6 +89,11 @@ Update this section when commands change.
 5. **Validate all input** (FluentValidation) with size limits. Paginate with a maximum page size.
 6. **Auth**: GitHub OAuth, server-side cookie session (`HttpOnly`, `Secure`, `SameSite=Lax`), antiforgery on
    state-changing requests, allow-list of e-mails. The front-end never handles tokens; nothing in `localStorage`.
+   Two traps, both found the hard way (`docs/adr/0007`): minimal APIs validate antiforgery only for form
+   posts, so a JSON endpoint needs an explicit filter — `UseAntiforgery` alone enforces nothing; and the
+   antiforgery cookie must be `SecurePolicy.SameAsRequest`, because `Always` makes the antiforgery system
+   throw over plain HTTP, which is what the project ships (`docs/adr/0005`). Only verified e-mails count,
+   and sessions are rows in `UserSessions` so that logout invalidates on the server.
 7. **External content is untrusted**: Rebase data and job descriptions are validated and the Markdown is sanitized
    before rendering. Never use `dangerouslySetInnerHTML`.
 8. **No server-side fetching of user-supplied URLs** (SSRF). External job links are sent to Rebase, not fetched.

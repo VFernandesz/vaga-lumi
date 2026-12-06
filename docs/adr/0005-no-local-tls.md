@@ -50,3 +50,10 @@ particular is close to irreversible for a hostname once a browser has seen it.
 - `ARCHITECTURE.md` already notes that `Strict-Transport-Security` is deliberately absent from the
   `web` response headers. That absence is now a recorded decision rather than an omission.
 - If this project ever gets a hosted deployment, this ADR is the checklist for that task.
+
+## Later
+
+This ADR's list of costs turned out to be incomplete. The antiforgery system checks the request
+scheme rather than only setting the `Secure` flag, so `CookieSecurePolicy.Always` makes every
+state-changing request fail over plain HTTP. See
+[adr/0007](0007-github-login-and-server-side-sessions.md); the decision here is unchanged.

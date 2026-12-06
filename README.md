@@ -47,8 +47,9 @@ funcionalidades acima, não. O [`docs/PLAN.md`](docs/PLAN.md) acompanha as seis 
 | Docker Compose: api, worker, PostgreSQL, web | pronto |
 | App Next.js, TypeScript estrito, CSP com nonce | pronto |
 
-A Fase 0 está completa. A Fase 1 está em andamento: o escopo por `UserId` e o token cifrado em
-repouso já entraram; falta o login em si.
+A Fase 0 está completa. A Fase 1 está em andamento: já dá para entrar com o GitHub, o escopo por
+`UserId` vale para toda entidade pessoal e o token da Rebase é cifrado em repouso. Falta a tela
+para salvar esse token e a máscara de dados sensíveis no log.
 
 ## Como é construído
 
@@ -86,12 +87,24 @@ O [`docs/GLOSSARY.md`](docs/GLOSSARY.md) define cada sigla e termo usado nestes 
 Precisa de Docker. Para trabalhar fora dos containers, também do SDK do .NET 10 e do Node 22.13+.
 
 ```bash
-cp .env.example .env     # os placeholders já servem para rodar local
+cp .env.example .env     # a stack sobe com os placeholders; entrar exige um app do GitHub
 docker compose up -d
 ```
 
-Abra <http://127.0.0.1:3000>. A página mostra se consegue alcançar a API, que ela consulta
-pelo servidor — o navegador nunca fala com a API direto.
+Abra <http://127.0.0.1:3000>. A página mostra se consegue alcançar a API, e o navegador alcança
+uma única origem: o que vai para `/api/*` é repassado à API pelo servidor, e o endereço dela nunca
+chega ao navegador.
+
+**Para conseguir entrar**, crie um app OAuth no GitHub (*Settings → Developer settings → OAuth
+Apps*) com a callback `http://localhost:3000/api/auth/callback`, e preencha no `.env`:
+
+| Variável | O que é |
+| --- | --- |
+| `GITHUB_CLIENT_ID` | O *client id* do app |
+| `GITHUB_CLIENT_SECRET` | O *client secret*. Nunca vai para o repositório |
+| `ALLOWED_EMAIL` | O único e-mail que pode entrar. Precisa estar **verificado** na conta do GitHub |
+
+Sem as três a API nem sobe, de propósito: não há valor padrão para credencial.
 
 `docker compose down` derruba. Fora dos containers: `dotnet build`, `dotnet test`,
 `dotnet run --project src/Vaga.Lumi.Api` e `cd web && npm ci && npm run dev`.
@@ -120,6 +133,14 @@ nunca usa `dangerouslySetInnerHTML`, e o endereço da API não vai para o bundle
 a uma única fonte, com mapeamento por pacote. Uma vulnerabilidade conhecida em dependência direta
 *ou* transitiva quebra o build. As GitHub Actions são fixadas por SHA de commit, porque tag pode ser
 movida e SHA não.
+
+**Sessão.** Login com GitHub, sem senha própria — não há senha aqui para vazar. Só um e-mail
+**verificado** e que esteja na lista de permitidos entra: qualquer pessoa pode adicionar um endereço
+a uma conta do GitHub, mas só quem recebe o e-mail consegue verificá-lo. A sessão é um cookie
+`HttpOnly` que carrega apenas uma chave; o ticket fica no servidor, então sair encerra a sessão
+mesmo para quem tenha copiado o cookie — o que o cookie padrão do ASP.NET Core não faz. Toda
+requisição que altera estado exige antiforgery, verificado por um filtro explícito e não só pelo
+middleware.
 
 **Dados pessoais.** Toda entidade pessoal é filtrada por `UserId` num filtro global do EF Core, e
 a escrita tem a sua própria guarda: sem usuário autenticado nada é gravado, e ninguém altera ou

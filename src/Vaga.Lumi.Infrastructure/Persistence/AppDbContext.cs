@@ -45,6 +45,12 @@ public sealed class AppDbContext : DbContext
 
     public DbSet<ProviderCredential> ProviderCredentials => Set<ProviderCredential>();
 
+    /// <summary>
+    /// Server-side login sessions. Not filtered by user, and it cannot be: see the remarks on
+    /// <see cref="UserSession"/>.
+    /// </summary>
+    public DbSet<UserSession> UserSessions => Set<UserSession>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
