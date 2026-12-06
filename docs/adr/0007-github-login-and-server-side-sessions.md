@@ -65,8 +65,14 @@ not parse as a `Guid`, so every personal query would silently return nothing.
 
 **Antiforgery is an explicit endpoint filter.** Minimal APIs validate antiforgery automatically only
 for form posts. On a JSON API, `UseAntiforgery` alone sits in the pipeline and enforces nothing — a
-control that exists in the middleware list and not in fact. The token goes in `X-CSRF-TOKEN`; the
-cookie half is readable by script on purpose, since it carries no authority alone.
+control that exists in the middleware list and not in fact. The token goes in `X-CSRF-TOKEN`.
+
+Both cookies stay `HttpOnly`. This first shipped with the antiforgery cookie's flag cleared, on the
+reasoning that a double submit needs the page to read one half back — which describes Angular's
+`XSRF-TOKEN`, not this design. Here the page reads its request token from the body of
+`GET /auth/antiforgery`, and the cookie holds the half only the server ever compares. Nothing reads
+it from script, so clearing the flag was exposure bought for nothing. Code scanning flagged it on
+the pull request, against a test that had pinned the mistake in place.
 
 **`/api/*` is relayed by a Next.js route handler, not a `next.config.ts` rewrite.** The API builds
 the OAuth `redirect_uri` from the forwarded scheme and host, which

@@ -115,12 +115,15 @@ O preço: um login escreve no banco e toda requisição autenticada lê uma linh
 ### Double submit (o padrão do antiforgery)
 
 O token de [antiforgery](#antiforgery-csrf) vem em duas metades que precisam combinar: uma num
-cookie e outra num cabeçalho (`X-CSRF-TOKEN`) que a página precisa ler e enviar de volta. Daí o
-cookie do antiforgery **não** ser `HttpOnly`, ao contrário do de sessão — ele não carrega
-autoridade nenhuma por si, só serve para ser conferido contra a outra metade.
+cookie e outra num cabeçalho (`X-CSRF-TOKEN`). O ataque que isso impede é simples: um site atacante
+consegue fazer o navegador enviar o cookie — é o que o navegador faz sozinho —, mas não consegue
+montar o cabeçalho, porque obter a outra metade dependeria de contornar a [origem](#bff).
 
-Um site atacante consegue fazer o navegador enviar o cookie, mas não consegue ler o valor dele para
-montar o cabeçalho, porque isso dependeria de contornar a [origem](#bff).
+Onde é fácil errar: a metade do cabeçalho não precisa vir do cookie. Aqui a página pega esse valor
+do **corpo** de `GET /auth/antiforgery`, então o cookie do antiforgery continua `HttpOnly`, igual ao
+de sessão. O padrão em que o JavaScript lê o cookie para montar o cabeçalho existe — é o
+`XSRF-TOKEN` do Angular —, mas é outro desenho, e confundir os dois custa deixar uma metade legível
+por qualquer script da página sem ganhar nada.
 
 ### Sonda de token da conta (e-mail verificado)
 
