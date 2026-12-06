@@ -46,9 +46,16 @@ the features listed above are not. [`docs/PLAN.md`](docs/PLAN.md) tracks the six
 | Docker Compose: api, worker, PostgreSQL, web | done |
 | Next.js app, strict TypeScript, CSP with a nonce | done |
 
-Phase 0 is complete. Phase 1 is nearly there: signing in with GitHub works, `UserId` scoping covers
-every personal entity, and the Rebase token is saved from a screen, validated before it is stored
-and encrypted at rest. Still missing: masking of sensitive data in the logs.
+| Phase 1 — authentication and credentials | |
+| --- | --- |
+| GitHub OAuth login, BFF cookie, antiforgery, e-mail allow-list | done |
+| `UserId` query filter and a BOLA test on every personal entity | done |
+| Screen and endpoint for the Rebase token, validated before storing, encrypted | done |
+| Serilog with masking of sensitive data | done |
+
+Phases 0 and 1 are complete: you can sign in, store the token, and everything is scoped per user.
+What does not exist yet is the part that provides the value — the job catalogue, the match score,
+the pipeline and the tailored resume. Phase 2 starts with syncing from Rebase.
 
 ## How it is built
 
@@ -162,6 +169,15 @@ request came from, stored and never logged. The record is written in the same tr
 change, so there is no change without a trace and no trace of a change that was rolled back, and
 the table is append-only by construction. It is personal like the others: scoped by `UserId`, with
 tests proving nobody can read or write another person's trail.
+
+**Logs.** Serilog in both processes, with masking in an `ITextFormatter` that wraps another one:
+a formatter is the single point every event crosses before leaving the process, so it covers the
+message, the properties **and** the exception text — which is the text nobody wrote deliberately
+and nobody reviewed. Two families of rule: patterns for what has a shape (e-mail, `Bearer`, a
+Rebase token, a session cookie) and literals read from configuration at start-up for what has none
+(a client secret is hex and looks like any other hex). The request log is an inclusion list —
+method, path, status, duration — with nowhere to put a header or a query string. Stated without
+overselling it: masking is the second line. The first is not logging the value.
 
 **Main is protected.** Pull request required, six checks green, linear history, no force pushes.
 

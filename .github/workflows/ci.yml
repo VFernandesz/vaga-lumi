@@ -230,6 +230,21 @@ jobs:
           done
           echo "the credential routes refuse an anonymous caller on every method"
 
+      # The request log is an inclusion list: method, path, status, duration. Whether the path
+      # carries the query string is a detail of the logging middleware, which means a version
+      # bump could start writing it. This project puts a returnUrl there, so that would be a
+      # leak nobody introduced.
+      - name: Confirm the request log does not carry the query string
+        run: |
+          secret="ci-query-string-should-not-be-logged"
+          curl --silent --output /dev/null "http://127.0.0.1:8080/auth/login?returnUrl=/$secret"
+          sleep 3
+          if docker compose logs api --no-color | grep -qF "$secret"; then
+            echo "::error::the query string reached the API log"
+            exit 1
+          fi
+          echo "the request log records the path and not the query string"
+
       - name: Confirm the worker is up and the database is not exposed
         run: |
           docker compose ps

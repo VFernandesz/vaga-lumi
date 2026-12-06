@@ -189,7 +189,12 @@ O código é público, então a segurança não pode depender de segredo no cód
 
 **Logs e auditoria**
 
-- Serilog com máscara para tokens, cookies, e-mails e cabeçalho `Authorization`.
+- Serilog com máscara para tokens, cookies, e-mails e cabeçalho `Authorization`, aplicada num
+  `ITextFormatter` que envolve outro: é o único ponto por onde todo evento passa antes de sair do
+  processo, então mensagem, propriedades e exceção são cobertas pela mesma regra (`docs/adr/0009`).
+- Duas famílias de regra: **padrões** para o que tem forma reconhecível e **literais** lidos da
+  configuração no boot, para os segredos que não têm forma nenhuma (o *client secret* e a senha do
+  banco). O sink e o formatter são código, não configuração.
 - `AuditLog` para login, troca de token, exportação e exclusão de dados.
 - Exclusão de conta apaga dados pessoais e PDFs (LGPD).
 
@@ -299,7 +304,7 @@ Seis fases em sequência; cada uma termina com algo demonstrável e com os contr
 - [x] Login OAuth com o GitHub, cookie BFF, antiforgery e lista de e-mails permitidos
 - [x] Tela e endpoint para salvar o token da Rebase, validado em `/eu/skills` e cifrado
 - [x] Filtro global por `UserId` e teste de BOLA
-- [ ] Serilog com máscara de dados sensíveis
+- [x] Serilog com máscara de dados sensíveis
 
 **Fase 2 — Sincronização** (pronta quando o catálogo atualiza sozinho duas vezes por dia)
 

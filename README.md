@@ -47,9 +47,16 @@ funcionalidades acima, não. O [`docs/PLAN.md`](docs/PLAN.md) acompanha as seis 
 | Docker Compose: api, worker, PostgreSQL, web | pronto |
 | App Next.js, TypeScript estrito, CSP com nonce | pronto |
 
-A Fase 0 está completa. A Fase 1 está quase lá: já dá para entrar com o GitHub, o escopo por
-`UserId` vale para toda entidade pessoal, e o token da Rebase se salva por uma tela, validado antes
-de ser gravado e cifrado em repouso. Falta a máscara de dados sensíveis no log.
+| Fase 1 — autenticação e credenciais | |
+| --- | --- |
+| Login OAuth com o GitHub, cookie BFF, antiforgery, lista de e-mails | pronto |
+| Filtro global por `UserId` e teste de BOLA em toda entidade pessoal | pronto |
+| Tela e endpoint do token da Rebase, validado antes de gravar e cifrado | pronto |
+| Serilog com máscara de dados sensíveis | pronto |
+
+As fases 0 e 1 estão completas: dá para entrar, guardar o token e tudo é isolado por usuário. O
+que ainda não existe é a parte que dá valor — catálogo de vagas, nota de compatibilidade, pipeline
+e currículo adaptado. A Fase 2 começa pela sincronização com a Rebase.
 
 ## Como é construído
 
@@ -160,6 +167,15 @@ onde veio a requisição, gravado e nunca logado. O registro entra na mesma tran
 modo que não existe alteração sem rastro nem rastro de alteração desfeita, e a tabela é
 *append-only* por construção. Ela é pessoal como as outras: filtro por `UserId` e teste provando
 que ninguém lê nem escreve na trilha de outro.
+
+**Logs.** Serilog nos dois processos, e a máscara fica num `ITextFormatter` que envolve outro:
+é o único ponto por onde todo evento passa antes de sair do processo, então ela cobre a mensagem,
+as propriedades **e** o texto da exceção — justamente o texto que ninguém escreveu de propósito nem
+revisou. Duas famílias de regra: padrões para o que tem forma (e-mail, `Bearer`, token da Rebase,
+cookie de sessão) e literais lidos da configuração no boot para o que não tem forma nenhuma (o
+*client secret* é hexadecimal e parece qualquer outro). O log de requisições é lista de inclusão:
+método, rota, status e duração, sem lugar para pôr um cabeçalho ou uma *query string*. Dito sem
+exagero: máscara é a segunda linha. A primeira é não logar o valor.
 
 **A `main` é protegida.** Pull request obrigatório, seis checks verdes, história linear, sem
 force-push.

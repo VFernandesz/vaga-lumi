@@ -279,6 +279,30 @@ The `web` job runs `npm ci`, which installs strictly from `package-lock.json` an
 lockfile and `package.json` disagree — the npm counterpart of `dotnet restore --locked-mode`. It
 also runs `npm audit --audit-level=low`, matching the `NuGetAudit` threshold on the .NET side.
 
+## Logging
+
+Serilog in both hosts, from one shared set-up, so the two cannot drift. Compact JSON outside
+Development and readable one-liners inside it, and both go through the same formatter — neither
+environment is the one where masking happens not to apply.
+
+Masking lives in an `ITextFormatter` that wraps another one. A sink writes through a formatter, so
+a formatter is the single point every event crosses before leaving the process: by then the message,
+every property, the exception and its stack are all text, and one rule set covers them. Two
+families of rule, failing differently. *Patterns* catch shapes — e-mail, `Bearer …`, a Rebase
+`rbj_` token, a Data Protection payload, this application's cookies, `Password=` in a connection
+string — including values from a dependency nobody anticipated. *Literals* are exact values read
+from configuration at start-up, the OAuth client secret and the database password, which have no
+shape a pattern could match.
+
+Levels come from the `Serilog` configuration section; the sink and the formatter do not, so an
+unmasked sink is not one JSON key away. The request log is an inclusion list — method, path, status,
+duration — with no place to put a header or a query string.
+
+Masking is the second line. The first is not logging the value: `ProviderToken.ToString` returns
+the marker, a destructuring policy refuses whole objects of sensitive types, and the Rebase probe's
+`[LoggerMessage]` templates take no string parameters. See
+[adr/0009](adr/0009-logging-and-masking.md).
+
 ## Not here yet
 
 Nothing below exists in the repository today:
