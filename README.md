@@ -47,9 +47,9 @@ funcionalidades acima, não. O [`docs/PLAN.md`](docs/PLAN.md) acompanha as seis 
 | Docker Compose: api, worker, PostgreSQL, web | pronto |
 | App Next.js, TypeScript estrito, CSP com nonce | pronto |
 
-A Fase 0 está completa. A Fase 1 está em andamento: já dá para entrar com o GitHub, o escopo por
-`UserId` vale para toda entidade pessoal e o token da Rebase é cifrado em repouso. Falta a tela
-para salvar esse token e a máscara de dados sensíveis no log.
+A Fase 0 está completa. A Fase 1 está quase lá: já dá para entrar com o GitHub, o escopo por
+`UserId` vale para toda entidade pessoal, e o token da Rebase se salva por uma tela, validado antes
+de ser gravado e cifrado em repouso. Falta a máscara de dados sensíveis no log.
 
 ## Como é construído
 
@@ -93,7 +93,7 @@ docker compose up -d
 
 Abra <http://127.0.0.1:3000>. A página mostra se consegue alcançar a API, e o navegador alcança
 uma única origem: o que vai para `/api/*` é repassado à API pelo servidor, e o endereço dela nunca
-chega ao navegador.
+chega ao navegador. Depois de entrar, *Configurações* é onde se cola o token da Rebase.
 
 **Para conseguir entrar**, crie um app OAuth no GitHub (*Settings → Developer settings → OAuth
 Apps*) com a callback `http://localhost:3000/api/auth/callback`, e preencha no `.env`:
@@ -150,8 +150,16 @@ consulta passaria no teste óbvio e serviria os dados do primeiro usuário a tod
 
 **O token da Rebase.** Validado numa rota que exige token antes de ser gravado, cifrado com ASP.NET
 Data Protection e nunca devolvido pela API — não existe caminho de código que o leia de volta para
-quem chama. As chaves ficam num volume, não na imagem nem no banco. O que isso protege, dito sem
-exagero: um dump do banco ou um backup vazado, não uma máquina já comprometida.
+quem chama. A tela diz se há token guardado e quando ele funcionou pela última vez, e isso é tudo
+que ela recebe: nem o token, nem um prefixo dele. As chaves ficam num volume, não na imagem nem no
+banco. O que isso protege, dito sem exagero: um dump do banco ou um backup vazado, não uma máquina
+já comprometida.
+
+**Trilha de auditoria.** Guardar, trocar e remover o token ficam registrados — com o endereço de
+onde veio a requisição, gravado e nunca logado. O registro entra na mesma transação da mudança, de
+modo que não existe alteração sem rastro nem rastro de alteração desfeita, e a tabela é
+*append-only* por construção. Ela é pessoal como as outras: filtro por `UserId` e teste provando
+que ninguém lê nem escreve na trilha de outro.
 
 **A `main` é protegida.** Pull request obrigatório, seis checks verdes, história linear, sem
 force-push.

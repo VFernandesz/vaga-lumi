@@ -324,8 +324,13 @@ public sealed class ProviderCredentialStoreTests : IAsyncLifetime, IDisposable
     private ProviderCredentialStore CreateStore(AppDbContext context, RebaseTokenStatus status) =>
         CreateStore(context, new StubRebaseTokenProbe(status));
 
+    /// <summary>
+    /// Built with the real audit trail rather than a stub, so every save and removal here also
+    /// exercises the audit write — including the ownership guard, which treats an audit row like
+    /// any other personal row.
+    /// </summary>
     private ProviderCredentialStore CreateStore(AppDbContext context, StubRebaseTokenProbe probe) =>
-        new(context, probe, _protector, _clock);
+        new(context, probe, _protector, new AuditTrail(context, new TestRequestOrigin(), _clock), _clock);
 
     private async Task<SaveCredentialResult> SaveAsync(
         Guid user,

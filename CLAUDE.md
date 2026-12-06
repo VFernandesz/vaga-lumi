@@ -82,7 +82,9 @@ Update this section when commands change.
 1. **No secrets in the repo.** Only `.env.example` with placeholders. Real values go in `.env` or `dotnet user-secrets`.
    Never read `.env` files. Never print, log or echo secrets.
 2. **Third-party tokens** (Rebase) are encrypted at rest (ASP.NET Data Protection), write-only in the API,
-   never returned in responses, never logged.
+   never returned in responses, never logged. A screen may be told whether one is stored and when it last
+   worked, never the value or a prefix of it. Storing, replacing and removing one is recorded in `AuditLog`,
+   staged into the same transaction as the change so there is no change without a trace (`docs/adr/0008`).
 3. **Every personal entity is scoped by `UserId`** through an EF Core global query filter.
    Any new personal entity needs a test proving user A cannot read or change user B's data.
 4. **Explicit DTOs** for input and output. Never bind or return EF entities directly.

@@ -72,6 +72,12 @@ public static class DependencyInjection
         services.AddScoped<IProviderCredentialStore, ProviderCredentialStore>();
         services.AddScoped<IUserSessionStore, UserSessionStore>();
         services.AddScoped<IUserAccountStore, UserAccountStore>();
+        services.AddScoped<IAuditTrail, AuditTrail>();
+
+        // A fallback, unlike ICurrentUser: a host with no request context still has a legitimate
+        // answer for "where did this come from" — nowhere — whereas scoping data to a default user
+        // has no safe default at all. TryAdd, so a host that knows better wins.
+        services.TryAddScoped<IRequestOrigin, NoRequestOrigin>();
 
         return services;
     }

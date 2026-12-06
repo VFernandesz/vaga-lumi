@@ -216,6 +216,20 @@ jobs:
           }
           echo "/auth/me refuses an anonymous caller with 401, not a redirect"
 
+      # The credential routes are grouped behind RequireAuthorization. Checking all three
+      # guards the group rather than one route: a route added to it later is covered by
+      # the group, and this is what fails if the group loses its authorisation.
+      - name: Confirm the credential routes are not reachable anonymously
+        run: |
+          for method in GET PUT DELETE; do
+            status=$(curl --silent --output /dev/null --write-out "%{http_code}"               -X "$method" -H "Content-Type: application/json" -d '{"token":"not-a-real-token"}'               "http://127.0.0.1:8080/me/credentials/rebase")
+            [ "$status" = "401" ] || {
+              echo "::error::$method /me/credentials/rebase answered $status instead of 401"
+              exit 1
+            }
+          done
+          echo "the credential routes refuse an anonymous caller on every method"
+
       - name: Confirm the worker is up and the database is not exposed
         run: |
           docker compose ps

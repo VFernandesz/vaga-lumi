@@ -7,9 +7,10 @@ namespace Vaga.Lumi.Api.Authentication;
 /// Reads the current user from the request's authenticated principal.
 /// </summary>
 /// <remarks>
-/// There is no login yet, so in practice this returns <see langword="null"/> today and the global
-/// query filter hides every personal row. That is the intended order: the scoping is in place and
-/// proven before anything can authenticate, rather than bolted on afterwards.
+/// Written before there was a login, when it always returned <see langword="null"/> and the global
+/// query filter hid every personal row. That was the intended order: the scoping was in place and
+/// proven before anything could authenticate, rather than bolted on afterwards. It now returns the
+/// signed-in user, and the behaviour for an anonymous request is unchanged.
 /// </remarks>
 internal sealed class HttpContextCurrentUser(IHttpContextAccessor accessor) : ICurrentUser
 {
