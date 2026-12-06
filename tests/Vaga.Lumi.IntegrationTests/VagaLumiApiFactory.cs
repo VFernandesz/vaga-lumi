@@ -3,7 +3,11 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Vaga.Lumi.Application.Abstractions;
+using Vaga.Lumi.Domain.Credentials;
 using Vaga.Lumi.IntegrationTests.Authentication;
+using Vaga.Lumi.IntegrationTests.Persistence;
 
 namespace Vaga.Lumi.IntegrationTests;
 
@@ -15,18 +19,21 @@ namespace Vaga.Lumi.IntegrationTests;
 /// without one. That is deliberate in the application, so the tests have to honour it rather than
 /// work around it.
 /// </remarks>
-internal sealed class VagaLumiApiFactory(string connectionString, Guid? signedInAs = null)
+internal sealed class VagaLumiApiFactory(
+    string connectionString,
+    Guid? signedInAs = null,
+    RebaseTokenStatus? probeStatus = null)
     : WebApplicationFactory<Program>
 {
-    /// <summary>
-    /// Points at a port nothing listens on, with a one second timeout so a failing probe stays
-    /// fast. Valid enough to configure Npgsql, impossible to connect to.
-    /// </summary>
     /// <summary>
     /// The one address the test host lets in. Anything else is refused by the allow-list.
     /// </summary>
     internal const string AllowedEmail = "allowed@example.com";
 
+    /// <summary>
+    /// Points at a port nothing listens on, with a one second timeout so a failing probe stays
+    /// fast. Valid enough to configure Npgsql, impossible to connect to.
+    /// </summary>
     internal const string UnreachableDatabase =
         "Host=127.0.0.1;Port=1;Database=vagalumi;Username=vagalumi;Password=unused;Timeout=1";
 
@@ -52,26 +59,41 @@ internal sealed class VagaLumiApiFactory(string connectionString, Guid? signedIn
         builder.UseSetting("Auth:ClientSecret", "test-client-secret");
         builder.UseSetting("Auth:AllowedEmails:0", AllowedEmail);
 
-        if (signedInAs is null)
+        // Read before the lambdas rather than inside them. A nullable captured by a closure cannot
+        // be proven non-null at the point the closure runs, however the guard reads here.
+        var userId = signedInAs;
+        var status = probeStatus;
+
+        if (userId is null && status is null)
         {
             return;
         }
 
-        // Read before the lambda rather than inside it. The guard above settles it, but a nullable
-        // captured by a closure cannot be proven non-null at the point the closure runs.
-        var userId = signedInAs.Value;
-
-        // Only when a test asks for it. By default the host authenticates the real way, through
-        // the cookie and the session table, so a test that forgets to opt in cannot end up
-        // accidentally authenticated.
         builder.ConfigureTestServices(services =>
         {
+            if (status is not null)
+            {
+                // Replaces the typed HTTP client, so no test reaches the real Rebase API. The
+                // outward call is covered by RebaseTokenProbeTests against WireMock; here the
+                // point is what the endpoint does with each answer.
+                services.RemoveAll<IRebaseTokenProbe>();
+                services.AddScoped<IRebaseTokenProbe>(_ => new StubRebaseTokenProbe(status.Value));
+            }
+
+            if (userId is null)
+            {
+                return;
+            }
+
+            // Only when a test asks for it. By default the host authenticates the real way,
+            // through the cookie and the session table, so a test that forgets to opt in cannot
+            // end up accidentally authenticated.
             services.AddAuthentication()
                 .AddScheme<StubAuthenticationOptions, StubAuthenticationHandler>(
                     StubAuthenticationHandler.SchemeName,
                     options =>
                     {
-                        options.UserId = userId;
+                        options.UserId = userId.Value;
                         options.Email = AllowedEmail;
                     });
 

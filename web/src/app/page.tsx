@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { cookies } from "next/headers";
+import Link from "next/link";
 import { connection } from "next/server";
 
 import { SignOutButton } from "@/app/_components/sign-out-button";
@@ -89,6 +90,12 @@ async function SessionLine() {
       <span className="text-slate-700">
         Conectado como <span className="font-medium">{user.email}</span>
       </span>
+      <Link
+        href="/configuracoes"
+        className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+      >
+        Configurações
+      </Link>
       <SignOutButton />
     </span>
   );

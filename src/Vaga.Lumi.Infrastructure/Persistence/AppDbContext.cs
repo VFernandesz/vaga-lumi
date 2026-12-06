@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Vaga.Lumi.Application.Abstractions;
 using Vaga.Lumi.Domain;
+using Vaga.Lumi.Domain.Auditing;
 using Vaga.Lumi.Domain.Credentials;
 using Vaga.Lumi.Domain.Users;
 
@@ -44,6 +45,12 @@ public sealed class AppDbContext : DbContext
     public DbSet<User> Users => Set<User>();
 
     public DbSet<ProviderCredential> ProviderCredentials => Set<ProviderCredential>();
+
+    /// <summary>
+    /// The record of sensitive actions. Personal like any other: the global filter applies, so one
+    /// user's trail is unreachable from another's session.
+    /// </summary>
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 
     /// <summary>
     /// Server-side login sessions. Not filtered by user, and it cannot be: see the remarks on

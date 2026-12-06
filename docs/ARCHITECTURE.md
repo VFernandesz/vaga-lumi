@@ -283,14 +283,28 @@ also runs `npm audit --audit-level=low`, matching the `NuGetAudit` threshold on 
 
 Nothing below exists in the repository today:
 
-- any screen beyond the status page: the job list, filters, the kanban and the profile
-- authentication: the OAuth exchange, the session cookie, the allow-list and antiforgery
-- the endpoint that stores the Rebase token, and the encryption of it
-- `AuditLog`, which arrives with the actions it records
+- any screen beyond the status page and settings: the job list, filters, the kanban and the profile
 - the Rebase client, the rate limiter and the outbox
 - the scoring algorithm
 - resume generation and QuestPDF
 
-One constraint still open for phase 1: a read-only root filesystem means the Data Protection key
-ring needs a writable volume. The HTTPS question is settled —
-[adr/0005](adr/0005-no-local-tls.md) records why there is no TLS locally and what that costs.
+Both constraints that were open for phase 1 are settled. The read-only root filesystem needs a
+writable volume for the Data Protection key ring, and `api` now mounts one; leaving it out does not
+fail, it silently falls back to an in-memory key ring, which is why `AddInfrastructure` refuses to
+start without the setting ([adr/0006](adr/0006-third-party-tokens-at-rest.md)). The HTTPS question
+is settled too — [adr/0005](adr/0005-no-local-tls.md) records why there is no TLS locally and what
+that costs, including one consequence it missed, now recorded in
+[adr/0007](adr/0007-github-login-and-server-side-sessions.md).
+
+## The audit trail
+
+`AuditLog` holds the actions worth a permanent record: today, storing and removing a Rebase token.
+It is personal like any other table, so the global query filter and the write-side ownership guard
+apply, and it has BOLA tests on both sides — one user's record of what happened to their account is
+unreachable from another's session.
+
+Two properties are deliberate. The entry is staged into the same unit of work as the change it
+describes, so the record and the change commit together or not at all. And the entity is
+append-only by construction: no setters, no mutating methods, and a test that fails the day either
+appears. Nothing reads the trail yet; `IAuditTrail` is write-only, like `IProviderCredentialStore`.
+See [adr/0008](adr/0008-credential-routes-and-the-audit-trail.md).

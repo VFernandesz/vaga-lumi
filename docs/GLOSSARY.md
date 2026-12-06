@@ -11,7 +11,7 @@ algum lugar; se não está aqui e você topou com ele, é lacuna desta página �
 | | |
 | --- | --- |
 | **Autenticação e sessão** | [OAuth 2.0](#oauth-20) · [OIDC](#oidc) · [BFF](#bff) · [HttpOnly, Secure, SameSite](#httponly-secure-samesite) · [Antiforgery / CSRF](#antiforgery-csrf) · [Double submit](#double-submit-o-padrão-do-antiforgery) · [Lista de permissão](#lista-de-permissão-allow-list) · [E-mail verificado](#sonda-de-token-da-conta-e-mail-verificado) · [Ticket store](#ticket-store-sessão-no-servidor) · [Data Protection](#data-protection) |
-| **Autorização e dados pessoais** | [BOLA](#bola) · [Global query filter](#global-query-filter) · [DTO](#dto) · [FluentValidation](#fluentvalidation) |
+| **Autorização e dados pessoais** | [BOLA](#bola) · [Global query filter](#global-query-filter) · [DTO](#dto) · [FluentValidation](#fluentvalidation) · [Trilha de auditoria](#trilha-de-auditoria-append-only) |
 | **Navegador e conteúdo externo** | [CSP](#csp) · [nonce](#nonce) · [strict-dynamic](#strict-dynamic) · [XSS](#xss) · [Sanitização](#sanitização) · [SSRF](#ssrf) · [HSTS](#hsts) · [NEXT_PUBLIC_](#next_public_) |
 | **Observabilidade e erros** | [Serilog](#serilog) · [Log estruturado](#log-estruturado) · [Mascaramento](#mascaramento) · [ProblemDetails](#problemdetails) · [Liveness e readiness](#liveness-e-readiness) |
 | **Banco e persistência** | [EF Core](#ef-core) · [Npgsql](#npgsql) · [Migration](#migration) · [Upsert](#upsert) · [Idempotência](#idempotência) · [Outbox](#outbox) · [jsonb e índice GIN](#jsonb-e-índice-gin) · [Testcontainers](#testcontainers) |
@@ -210,6 +210,36 @@ propriedade que ele não deveria poder escrever.
 
 Biblioteca .NET para validar entrada com regras declarativas — obrigatoriedade, tamanho máximo,
 formato. No projeto vale para toda entrada, com limite de tamanho e página máxima na paginação.
+
+Uma pergunta justa: por que validar de novo se a entidade de domínio já recusa o valor? Porque ela
+recusa **lançando exceção**, o que está certo para uma invariante de domínio e errado como resposta
+HTTP — exceção não tratada vira 500, que não diz nada a quem chamou. O validador transforma a mesma
+regra num 400 que nomeia o campo. E nomeia só o campo: a mensagem nunca repete o valor, senão um
+token rejeitado por ser comprido acabaria no relatório de erro de quem o colou.
+
+O limite de tamanho do corpo é separado do validador, porque a validação só roda depois de o
+servidor já ter lido o que mandaram.
+
+---
+
+### Trilha de auditoria (append-only)
+
+Registro permanente das ações que alguém precisaria revisar depois — aqui, guardar e remover o
+token da Rebase. Duas propriedades fazem a diferença entre trilha e log comum:
+
+**Mesma transação da mudança.** O registro é *preparado* junto com a alteração e gravado pelo mesmo
+`SaveChanges`. Trilha escrita em transação própria pode guardar um evento que foi desfeito, ou
+perder um que deu certo — e aí ela vira algo que você precisa conferir contra outra fonte, em vez
+de algo em que se apoia.
+
+**Append-only por construção.** A entidade não tem *setter* público nem método que altere, e há um
+teste que falha no dia em que algum aparecer. Trilha que pode ser editada responde a uma pergunta
+diferente daquela para a qual ela é guardada.
+
+O `IpAddress` fica gravado e **nunca** é logado: é dado pessoal, e a regra 10 o mantém fora do fluxo
+de log justamente para ele não se espalhar para além da única tabela feita para guardá-lo. Como
+toda entidade pessoal, a trilha tem [filtro global](#global-query-filter) e teste de [BOLA](#bola)
+nos dois sentidos — ler a de outro e, pior, escrever na de outro.
 
 ---
 

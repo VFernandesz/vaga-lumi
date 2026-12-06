@@ -212,8 +212,9 @@ A API é versionada em `/api/v1`, publica o OpenAPI e exige sessão em todas as 
 | `GET /health/ready` (Fase 1) | Pronto para receber tráfego: checa o PostgreSQL | Só entra com um check de verdade; sonda sem check mente por omissão |
 | `GET /auth/login`, `POST /auth/logout`, `GET /auth/me` | Sessão por cookie, OAuth 2.0 com o GitHub | Logout exige antiforgery. O login tem rate limit próprio e só aceita retorno para um caminho desta origem |
 | `GET /auth/antiforgery` | Entrega o token que o front devolve em `X-CSRF-TOKEN` | Sem autoridade própria: é uma das metades do *double submit* |
+| `GET /me/credentials/rebase` | Diz se há token guardado e quando foi validado | Presença e data, nunca o token nem parte dele: um prefixo ainda é pedaço de segredo |
 | `PUT /me/credentials/rebase` | Salva ou troca o token da Rebase | Só escrita; valida o token numa rota protegida (`/eu/skills`) antes de cifrar e gravar. Nunca devolve o token, nem cifrado |
-| `DELETE /me/credentials/rebase` | Remove o token | Registrado no `AuditLog` |
+| `DELETE /me/credentials/rebase` | Remove o token | Registrado no `AuditLog`, na mesma transação da remoção. Idempotente: remover o que não existe não é erro e não gera registro |
 | `GET /jobs` | Lista com nota e filtros (`minScore`, `skill`, `level`, `contract`, `status`, `page`) | Tamanho de página com teto |
 | `GET /jobs/{slug}` | Detalhe com motivo da nota | Markdown já sanitizado |
 | `POST /jobs/{slug}/track`, `/hide`, `/unhide` | Acompanhar e ocultar | Vai para a *outbox* rumo à Rebase |
@@ -296,7 +297,7 @@ Seis fases em sequência; cada uma termina com algo demonstrável e com os contr
 **Fase 1 — Autenticação e credenciais** (pronta quando eu logo e salvo o token cifrado)
 
 - [x] Login OAuth com o GitHub, cookie BFF, antiforgery e lista de e-mails permitidos
-- [ ] Tela e endpoint para salvar o token da Rebase, validado em `/eu/skills` e cifrado (cifragem, sonda e armazenamento prontos; a rota HTTP e a tela dependem do login)
+- [x] Tela e endpoint para salvar o token da Rebase, validado em `/eu/skills` e cifrado
 - [x] Filtro global por `UserId` e teste de BOLA
 - [ ] Serilog com máscara de dados sensíveis
 

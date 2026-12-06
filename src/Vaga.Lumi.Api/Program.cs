@@ -1,8 +1,12 @@
 using System.Threading.RateLimiting;
+using FluentValidation;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
+using Vaga.Lumi.Api.Auditing;
 using Vaga.Lumi.Api.Authentication;
+using Vaga.Lumi.Api.Contracts;
+using Vaga.Lumi.Api.Credentials;
 using Vaga.Lumi.Application.Abstractions;
 using Vaga.Lumi.Infrastructure;
 using Vaga.Lumi.Infrastructure.Persistence;
@@ -21,6 +25,13 @@ builder.Services.AddProblemDetails();
 // every personal row — the scoping is proven before anything can authenticate.
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
+builder.Services.AddScoped<IRequestOrigin, HttpContextRequestOrigin>();
+
+// Registered one by one rather than by scanning the assembly. That needs
+// FluentValidation.DependencyInjectionExtensions, and a second package to save a line is a poor
+// trade; it also means a validator nobody registered fails to resolve loudly at the endpoint
+// instead of silently not running.
+builder.Services.AddScoped<IValidator<SaveRebaseTokenRequest>, SaveRebaseTokenRequestValidator>();
 
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddVagaLumiAuthentication(builder.Configuration);
@@ -114,5 +125,6 @@ app.MapHealthChecks("/health/ready", new HealthCheckOptions
 });
 
 app.MapAuthEndpoints();
+app.MapCredentialEndpoints();
 
 app.Run();

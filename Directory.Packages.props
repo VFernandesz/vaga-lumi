@@ -44,6 +44,18 @@
     <PackageVersion Include="Microsoft.Extensions.Http" Version="10.0.15" />
   </ItemGroup>
 
+  <!--
+    Input validation with size limits (security rule 5). The first endpoint that takes a body
+    arrives with this task, so the pattern is established here rather than retrofitted later. It
+    earns its place by turning a rejected value into a 400 with a ProblemDetails the caller can
+    act on: without it, the domain value object's ArgumentException is the only guard, and an
+    unhandled one is a 500 that says nothing. Only the core package — no ASP.NET integration
+    package, because minimal APIs call the validator directly.
+  -->
+  <ItemGroup Label="Validation">
+    <PackageVersion Include="FluentValidation" Version="12.2.0" />
+  </ItemGroup>
+
   <ItemGroup Label="Persistence">
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15" />
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />

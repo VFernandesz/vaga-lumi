@@ -46,9 +46,9 @@ the features listed above are not. [`docs/PLAN.md`](docs/PLAN.md) tracks the six
 | Docker Compose: api, worker, PostgreSQL, web | done |
 | Next.js app, strict TypeScript, CSP with a nonce | done |
 
-Phase 0 is complete. Phase 1 is under way: signing in with GitHub works, `UserId` scoping covers
-every personal entity, and the Rebase token is encrypted at rest. Still missing: the screen for
-saving that token, and masking of sensitive data in the logs.
+Phase 0 is complete. Phase 1 is nearly there: signing in with GitHub works, `UserId` scoping covers
+every personal entity, and the Rebase token is saved from a screen, validated before it is stored
+and encrypted at rest. Still missing: masking of sensitive data in the logs.
 
 ## How it is built
 
@@ -93,7 +93,8 @@ docker compose up -d
 
 Then open <http://127.0.0.1:3000>. The page reports whether it can reach the API, and the browser
 reaches a single origin: whatever goes to `/api/*` is relayed to the API by the server, and the
-API's address never reaches the browser.
+API's address never reaches the browser. Once signed in, *Configurações* is where the Rebase token
+is pasted.
 
 **To be able to sign in**, create a GitHub OAuth app (*Settings → Developer settings → OAuth Apps*)
 with `http://localhost:3000/api/auth/callback` as the callback URL, and fill these in `.env`:
@@ -151,8 +152,16 @@ after them.
 
 **The Rebase token.** Validated against a route that requires a token before it is stored, encrypted
 with ASP.NET Data Protection, and never returned by the API — no code path reads it back out to a
-caller. The keys live in a volume, not in the image and not in the database. What that protects,
-stated without overselling it: a database dump or a leaked backup, not a host already compromised.
+caller. The screen is told whether a token is stored and when it last worked, and that is all it
+gets: not the token, not a prefix of it. The keys live in a volume, not in the image and not in the
+database. What that protects, stated without overselling it: a database dump or a leaked backup,
+not a host already compromised.
+
+**An audit trail.** Storing, replacing and removing the token are recorded — with the address the
+request came from, stored and never logged. The record is written in the same transaction as the
+change, so there is no change without a trace and no trace of a change that was rolled back, and
+the table is append-only by construction. It is personal like the others: scoped by `UserId`, with
+tests proving nobody can read or write another person's trail.
 
 **Main is protected.** Pull request required, six checks green, linear history, no force pushes.
 

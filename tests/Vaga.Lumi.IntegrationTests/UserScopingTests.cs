@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Vaga.Lumi.Domain.Auditing;
 using Vaga.Lumi.Domain.Credentials;
 using Vaga.Lumi.Domain.Users;
 using Vaga.Lumi.Infrastructure.Persistence;
@@ -38,6 +39,63 @@ public sealed class UserScopingTests : IAsyncLifetime
 
     private AppDbContext CreateContext(Guid? currentUserId) =>
         new(_options, new TestCurrentUser { Id = currentUserId });
+
+    /// <summary>
+    /// The audit trail is a personal entity like any other, so security rule 3 applies to it too:
+    /// one user's record of what happened to their account must be unreachable from another's
+    /// session. It is worth its own test rather than trusting the shared filter, because this is
+    /// the table that would be consulted after a suspected compromise.
+    /// </summary>
+    [Fact]
+    public async Task AUser_CannotReadAnotherUsersAuditTrail()
+    {
+        var (alice, bob) = await SeedAsync();
+
+        using (var asAlice = CreateContext(alice))
+        {
+            asAlice.AuditLogs.Add(AuditLog.Record(
+                alice,
+                AuditAction.RebaseTokenSaved,
+                nameof(CredentialProvider.Rebase),
+                "203.0.113.7",
+                DateTimeOffset.UtcNow));
+
+            await asAlice.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        using var asBob = CreateContext(bob);
+
+        Assert.Empty(await asBob.AuditLogs.ToListAsync(TestContext.Current.CancellationToken));
+
+        // And the row is really there, so the assertion above is the filter and not an empty table.
+        using var asAliceAgain = CreateContext(alice);
+        Assert.NotEmpty(await asAliceAgain.AuditLogs.ToListAsync(TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>
+    /// The write side of the same rule. An audit entry stamped with somebody else's id would put
+    /// one user's actions into another's trail, which is worse than hiding them: it is a false
+    /// record rather than a missing one.
+    /// </summary>
+    [Fact]
+    public async Task AUser_CannotWriteAnAuditEntryForAnotherUser()
+    {
+        var (alice, bob) = await SeedAsync();
+
+        using var asBob = CreateContext(bob);
+
+        asBob.AuditLogs.Add(AuditLog.Record(
+            alice,
+            AuditAction.RebaseTokenRemoved,
+            nameof(CredentialProvider.Rebase),
+            null,
+            DateTimeOffset.UtcNow));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => asBob.SaveChangesAsync(TestContext.Current.CancellationToken));
+
+        Assert.Contains("belongs to another user", error.Message, StringComparison.Ordinal);
+    }
 
     /// <summary>
     /// Seeds two users and gives the first one a credential. Users are not

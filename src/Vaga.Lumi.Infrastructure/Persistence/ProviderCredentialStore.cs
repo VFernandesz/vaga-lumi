@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Vaga.Lumi.Application.Abstractions;
+using Vaga.Lumi.Domain.Auditing;
 using Vaga.Lumi.Domain.Credentials;
 using Vaga.Lumi.Infrastructure.Security;
 
@@ -19,22 +20,26 @@ internal sealed class ProviderCredentialStore : IProviderCredentialStore
     private readonly AppDbContext _context;
     private readonly IRebaseTokenProbe _probe;
     private readonly ProviderCredentialProtector _protector;
+    private readonly IAuditTrail _audit;
     private readonly TimeProvider _timeProvider;
 
     public ProviderCredentialStore(
         AppDbContext context,
         IRebaseTokenProbe probe,
         ProviderCredentialProtector protector,
+        IAuditTrail audit,
         TimeProvider timeProvider)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(probe);
         ArgumentNullException.ThrowIfNull(protector);
+        ArgumentNullException.ThrowIfNull(audit);
         ArgumentNullException.ThrowIfNull(timeProvider);
 
         _context = context;
         _probe = probe;
         _protector = protector;
+        _audit = audit;
         _timeProvider = timeProvider;
     }
 
@@ -80,6 +85,11 @@ internal sealed class ProviderCredentialStore : IProviderCredentialStore
             existing.Rotate(ciphertext, ProviderCredentialProtector.SchemeVersion, validatedAt);
         }
 
+        // Recorded here rather than by the endpoint, and staged rather than saved, so that the
+        // credential and the record of it changing are one write. An endpoint can forget to audit;
+        // a store that cannot store without auditing cannot.
+        _audit.Record(AuditAction.RebaseTokenSaved, nameof(CredentialProvider.Rebase));
+
         await _context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         return new SaveCredentialResult(status, Stored: true);
@@ -101,6 +111,11 @@ internal sealed class ProviderCredentialStore : IProviderCredentialStore
         }
 
         _context.ProviderCredentials.Remove(existing);
+
+        // Only on a real removal. The method is idempotent, and recording a deletion that did not
+        // happen would make the trail describe a token the user never had.
+        _audit.Record(AuditAction.RebaseTokenRemoved, nameof(CredentialProvider.Rebase));
+
         await _context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         return true;

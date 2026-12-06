@@ -2,6 +2,8 @@
 
 import { useState, useTransition } from "react";
 
+import { CSRF_HEADER, fetchAntiforgeryToken } from "@/lib/antiforgery";
+
 /**
  * Signs out.
  *
@@ -18,14 +20,7 @@ export function SignOutButton() {
       setFailed(false);
 
       try {
-        const tokenResponse = await fetch("/api/auth/antiforgery", { cache: "no-store" });
-
-        if (!tokenResponse.ok) {
-          setFailed(true);
-          return;
-        }
-
-        const { token } = (await tokenResponse.json()) as { token?: string };
+        const token = await fetchAntiforgeryToken();
 
         if (!token) {
           setFailed(true);
@@ -34,7 +29,7 @@ export function SignOutButton() {
 
         const response = await fetch("/api/auth/logout", {
           method: "POST",
-          headers: { "X-CSRF-TOKEN": token },
+          headers: { [CSRF_HEADER]: token },
         });
 
         if (!response.ok) {
