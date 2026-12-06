@@ -3,12 +3,14 @@ using FluentValidation;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
+using Serilog;
 using Vaga.Lumi.Api.Auditing;
 using Vaga.Lumi.Api.Authentication;
 using Vaga.Lumi.Api.Contracts;
 using Vaga.Lumi.Api.Credentials;
 using Vaga.Lumi.Application.Abstractions;
 using Vaga.Lumi.Infrastructure;
+using Vaga.Lumi.Infrastructure.Observability;
 using Vaga.Lumi.Infrastructure.Persistence;
 
 // Marks the checks that answer "can this instance serve traffic", as opposed to "is the process
@@ -17,12 +19,15 @@ const string readyTag = "ready";
 
 var builder = WebApplication.CreateBuilder(args);
 
+// First, so that anything logged during the rest of start-up already goes through the masker.
+builder.AddVagaLumiLogging();
+
 // Errors leave the API as ProblemDetails; details are suppressed outside Development by the host defaults.
 builder.Services.AddProblemDetails();
 
 // The owner every personal query is scoped to. Registered before AddInfrastructure, which resolves
-// it into the DbContext. There is no login yet, so this yields null and the global filter hides
-// every personal row — the scoping is proven before anything can authenticate.
+// it into the DbContext. On an anonymous request it yields null and the global filter hides every
+// personal row, which is the behaviour the scoping was proven against before login existed.
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
 builder.Services.AddScoped<IRequestOrigin, HttpContextRequestOrigin>();
@@ -105,6 +110,21 @@ var app = builder.Build();
 
 // Before anything that reads the scheme or host, so they already reflect the original request.
 app.UseForwardedHeaders();
+
+// An inclusion list, not an exclusion list. The default ASP.NET Core request log writes the
+// query string, and this project puts a returnUrl there; more to the point, an exclusion list
+// protects against the fields somebody remembered. This writes method, path, status and duration
+// and has no way to say anything else — a header, a query string or a body cannot leak from a
+// template that has no place to put them.
+app.UseSerilogRequestLogging(options =>
+{
+    options.MessageTemplate =
+        "{RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0000} ms";
+
+    // Left empty deliberately. This is the hook that would enrich the request log with headers or
+    // claims, and the whole point of the template above is that nothing arrives here to be added.
+    options.EnrichDiagnosticContext = null;
+});
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();

@@ -61,6 +61,26 @@
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
   </ItemGroup>
 
+  <!--
+    Structured logging with masking (security rule 10). Serilog is named in the plan's stack and
+    earns it here for one reason the built-in logger cannot match: a sink writes through an
+    ITextFormatter, which is a single choke point every log event passes before it leaves the
+    process. That is where the redaction lives, so it covers the message, the properties and the
+    exception alike, rather than depending on each call site remembering.
+
+    Serilog.AspNetCore is only in the API: it brings the request-logging middleware. The worker
+    takes Extensions.Hosting instead, so no part of ASP.NET Core ends up in a process that serves
+    no requests.
+  -->
+  <ItemGroup Label="Logging">
+    <PackageVersion Include="Serilog" Version="4.4.2" />
+    <PackageVersion Include="Serilog.AspNetCore" Version="11.0.1" />
+    <PackageVersion Include="Serilog.Extensions.Hosting" Version="11.0.1" />
+    <PackageVersion Include="Serilog.Formatting.Compact" Version="3.1.0" />
+    <PackageVersion Include="Serilog.Settings.Configuration" Version="11.0.1" />
+    <PackageVersion Include="Serilog.Sinks.Console" Version="6.1.2" />
+  </ItemGroup>
+
   <!-- xUnit v3 on Microsoft.Testing.Platform: no VSTest adapter, no coverlet collector. See dotnet.config. -->
   <ItemGroup Label="Testing">
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />

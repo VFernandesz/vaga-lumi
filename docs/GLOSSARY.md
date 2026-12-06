@@ -336,11 +336,29 @@ Trocar dado sensível por `***` no momento do log, em **um** lugar, valendo para
 — em vez de lembrar de fazer isso em cada linha de log escrita. Vale para tokens, cookies, o
 cabeçalho `Authorization` e e-mails.
 
-Duas técnicas que o projeto usa juntas: tornar o dado difícil de logar por construção (um tipo
-cujo `ToString()` devolve `***`) e uma política de destructuring no Serilog, para o caso de alguém
-pedir o objeto inteiro. E, no log de requisições, **lista de inclusão** em vez de exclusão: uma
-lista de exclusão protege contra o que você lembrou, uma de inclusão protege contra o que você não
-imaginou.
+Três anéis, do mais interno ao mais externo:
+
+**Não logar.** Um tipo cujo `ToString()` devolve `***`; templates de log que não aceitam string;
+log de requisições com **lista de inclusão** (método, rota, status, duração) em vez de exclusão —
+lista de exclusão protege contra o que você lembrou, lista de inclusão protege contra o que você
+não imaginou. Sem lugar para pôr um cabeçalho, não há cabeçalho vazando.
+
+**Política de *destructuring*.** Para quando alguém pede o objeto inteiro com `{@Objeto}`, que lê
+campos privados e passa por cima do `ToString()`.
+
+**Máscara no formatter.** Um `ITextFormatter` que envolve outro: renderiza num buffer, redige e só
+então escreve. É o único ponto por onde todo evento passa antes de sair do processo, então cobre a
+mensagem, as propriedades **e** o texto da exceção — que é justamente o texto que ninguém escreveu
+de propósito nem revisou.
+
+As regras vêm em duas famílias, e a diferença importa. *Padrões* pegam forma: e-mail, `Bearer …`,
+token `rbj_…`, payload do Data Protection, cookie da aplicação, `Password=` em string de conexão.
+*Literais* são valores exatos lidos da configuração no boot — o *client secret* e a senha do banco
+—, porque esses **não têm forma**: um client secret é hexadecimal e parece qualquer outro
+hexadecimal. Nenhum padrão o pegaria.
+
+E o que isso **não** é: garantia. Segredo que não é literal registrado nem tem forma conhecida
+passa. Por isso a máscara é a segunda linha, não a primeira.
 
 ### ProblemDetails
 
