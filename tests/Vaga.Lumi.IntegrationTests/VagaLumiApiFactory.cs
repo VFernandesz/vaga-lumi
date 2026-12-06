@@ -59,41 +59,37 @@ internal sealed class VagaLumiApiFactory(
         builder.UseSetting("Auth:ClientSecret", "test-client-secret");
         builder.UseSetting("Auth:AllowedEmails:0", AllowedEmail);
 
-        // Read before the lambdas rather than inside them. A nullable captured by a closure cannot
-        // be proven non-null at the point the closure runs, however the guard reads here.
-        var userId = signedInAs;
-        var status = probeStatus;
+        // Unwrapped outside the closures, so what they capture is a value rather than a nullable
+        // they would have to re-check. A nullable captured by a closure cannot be proven non-null
+        // where the closure actually runs, whatever guard precedes it.
+        if (probeStatus is { } status)
+        {
+            // Replaces the typed HTTP client, so no test reaches the real Rebase API. The outward
+            // call is covered by RebaseTokenProbeTests against WireMock; here the point is what
+            // the endpoint does with each answer.
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IRebaseTokenProbe>();
+                services.AddScoped<IRebaseTokenProbe>(_ => new StubRebaseTokenProbe(status));
+            });
+        }
 
-        if (userId is null && status is null)
+        if (signedInAs is not { } userId)
         {
             return;
         }
 
+        // Only when a test asks for it. By default the host authenticates the real way, through
+        // the cookie and the session table, so a test that forgets to opt in cannot end up
+        // accidentally authenticated.
         builder.ConfigureTestServices(services =>
         {
-            if (status is not null)
-            {
-                // Replaces the typed HTTP client, so no test reaches the real Rebase API. The
-                // outward call is covered by RebaseTokenProbeTests against WireMock; here the
-                // point is what the endpoint does with each answer.
-                services.RemoveAll<IRebaseTokenProbe>();
-                services.AddScoped<IRebaseTokenProbe>(_ => new StubRebaseTokenProbe(status.Value));
-            }
-
-            if (userId is null)
-            {
-                return;
-            }
-
-            // Only when a test asks for it. By default the host authenticates the real way,
-            // through the cookie and the session table, so a test that forgets to opt in cannot
-            // end up accidentally authenticated.
             services.AddAuthentication()
                 .AddScheme<StubAuthenticationOptions, StubAuthenticationHandler>(
                     StubAuthenticationHandler.SchemeName,
                     options =>
                     {
-                        options.UserId = userId.Value;
+                        options.UserId = userId;
                         options.Email = AllowedEmail;
                     });
 
