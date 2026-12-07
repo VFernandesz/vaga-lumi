@@ -222,17 +222,16 @@ internal static class RebaseJobMapper
             return [];
         }
 
-        var kept = new List<RebaseHiringModel>(values.Count);
-
-        foreach (var value in values)
-        {
-            if (ReadHiringModel(value) is { } model && !kept.Contains(model))
-            {
-                kept.Add(model);
-            }
-        }
-
-        return kept;
+        // Distinct keeps the first occurrence and its position, so a repeated "pj" collapses
+        // without reordering what the provider sent.
+        return
+        [
+            .. values
+                .Select(ReadHiringModel)
+                .Where(static model => model.HasValue)
+                .Select(static model => model!.Value)
+                .Distinct(),
+        ];
     }
 
     private static RebaseHiringModel? ReadHiringModel(string? value) => Normalise(value) switch
