@@ -56,6 +56,25 @@
     <PackageVersion Include="FluentValidation" Version="12.2.0" />
   </ItemGroup>
 
+  <!--
+    Resilience for the Rebase client: timeout, retry with exponential backoff and jitter, and a
+    circuit breaker. First-party, built on Polly v8, and the supported way to attach a strategy to
+    a typed HttpClient; wiring Polly by hand would mean owning the handler lifetime too.
+
+    It stays on the 10.* line for the same reason the Microsoft.* runtime packages do — 11.* is for
+    net11.0. The package's own versioning is independent of them, so 10.11.1 is current, not stale.
+  -->
+  <ItemGroup Label="Resilience">
+    <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="10.11.1" />
+    <!--
+      The token bucket that paces calls against the provider's 60-a-minute budget. It arrives
+      transitively through Polly anyway, but the code names its types directly, and a package whose
+      API is used deserves to be declared rather than inherited: otherwise a Polly upgrade that
+      drops the dependency becomes a compile error in unrelated code.
+    -->
+    <PackageVersion Include="System.Threading.RateLimiting" Version="10.0.15" />
+  </ItemGroup>
+
   <ItemGroup Label="Persistence">
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15" />
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />

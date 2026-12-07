@@ -452,6 +452,15 @@ Identificador curto e legível que aparece na URL — `engenheiro-backend-dotnet
 `8f3c1a`. O slug da Rebase é a chave natural de cada vaga aqui: é por ele que o
 [upsert](#upsert) reconhece uma vaga já vista.
 
+### Camada anticorrupção
+
+Uma fronteira onde o vocabulário de fora vira o vocabulário de dentro. O JSON da Rebase vem em
+`snake_case`, com nomes em português e valores como `"sênior"`; a aplicação trabalha com os seus
+próprios tipos. Entre os dois há **um** tradutor (`RebaseJobMapper`) e mais nada.
+
+O que isso compra: a API é beta e pode renomear um campo. Com a camada no lugar, isso é uma mudança
+num arquivo — sem ela, seria uma mudança na sincronização, na pontuação e nas telas ao mesmo tempo.
+
 ### Rate limit e token bucket
 
 A Rebase permite 60 chamadas por minuto por conta. *Rate limit* é esse teto; *token bucket* é o

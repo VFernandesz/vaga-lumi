@@ -65,13 +65,13 @@ closes a project cycle. The tests cover what MSBuild cannot see, such as `Api �
 
 | Project | Today | Planned |
 | --- | --- | --- |
-| `Vaga.Lumi.Domain` | `User`, `ProviderCredential`, `IUserOwned` | `Job`, `Profile`, `JobMatch`, `Application`, scoring rules |
-| `Vaga.Lumi.Application` | the `ICurrentUser` port | use cases, DTOs, FluentValidation validators |
-| `Vaga.Lumi.Infrastructure` | `AppDbContext` with `UserId` scoping, two migrations, `AddInfrastructure` | Rebase HTTP client with Polly, `IFileStorage`, `IChatClient` adapters |
-| `Vaga.Lumi.Api` | liveness and readiness probes, `ProblemDetails`, forwarded headers, OpenAPI | OAuth session, `/jobs`, `/applications`, `/profile`, rate limiting |
+| `Vaga.Lumi.Domain` | `User`, `UserSession`, `ProviderCredential`, `ProviderToken`, `AuditLog`, `IUserOwned` | `Job`, `Profile`, `JobMatch`, `Application`, scoring rules |
+| `Vaga.Lumi.Application` | the ports (`ICurrentUser`, `IRebaseCatalog`, …) and the `RebaseJob` records | use cases, DTOs, FluentValidation validators |
+| `Vaga.Lumi.Infrastructure` | `AppDbContext` with `UserId` scoping, four migrations, the masking log set-up, the Rebase clients with Polly and the shared call budget | `IFileStorage`, `IChatClient` adapters |
+| `Vaga.Lumi.Api` | GitHub OAuth with a server-side session, antiforgery, `/me/credentials/rebase`, health probes, `ProblemDetails`, forwarded headers, OpenAPI | `/jobs`, `/applications`, `/profile`, rate limiting |
 | `Vaga.Lumi.Worker` | host that starts and stops cleanly | catalog sync at 06:15 and 18:15 BRT, match recalculation, PDF generation |
-| `tests/…UnitTests` | smoke test | scoring, skill normalization, pipeline rules |
-| `tests/…IntegrationTests` | health probes, user scoping and BOLA against PostgreSQL via Testcontainers | WireMock |
+| `tests/…UnitTests` | domain entities, `ProviderToken`, the catalogue query and result types | scoring, skill normalization, pipeline rules |
+| `tests/…IntegrationTests` | health probes, auth, user scoping and BOLA against PostgreSQL via Testcontainers, the Rebase clients against WireMock | grows with the endpoints |
 | `tests/…ArchitectureTests` | 6 layer rules | grows with the layers |
 | `web/` | App Router shell, server-side health call, CSP nonce | job list, filters, kanban, profile, shadcn/ui |
 
@@ -308,7 +308,8 @@ the marker, a destructuring policy refuses whole objects of sensitive types, and
 Nothing below exists in the repository today:
 
 - any screen beyond the status page and settings: the job list, filters, the kanban and the profile
-- the Rebase client, the rate limiter and the outbox
+- the scheduled sync, the `Job` and `SyncRun` tables, and the outbox that mirrors actions back
+- Markdown sanitisation, so nothing renders a job description yet
 - the scoring algorithm
 - resume generation and QuestPDF
 
@@ -319,6 +320,36 @@ start without the setting ([adr/0006](adr/0006-third-party-tokens-at-rest.md)). 
 is settled too — [adr/0005](adr/0005-no-local-tls.md) records why there is no TLS locally and what
 that costs, including one consequence it missed, now recorded in
 [adr/0007](adr/0007-github-login-and-server-side-sessions.md).
+
+## The Rebase catalogue client
+
+Two typed clients talk to the Rebase API: the token probe from phase 1 and the catalogue client that
+reads `GET /agent/jobs`. They share one thing that is not an `HttpClient` — `RebaseCallBudget`, a
+singleton that knows the account is allowed 60 calls a minute. A limiter owned by either client
+would let the pair spend 120, and the same account is also used from the Rebase panel by the person
+sitting in front of it.
+
+The budget paces calls with a token bucket and corrects that local guess with what the provider
+reports: a 429, or an `X-RateLimit-Remaining` at or below a floor, closes a gate until the window
+resets. When a hold is longer than a call is allowed to wait, the call is refused locally and the
+caller is told how long to wait, rather than a worker being parked for the window.
+
+Only the catalogue client has a resilience pipeline — total timeout, retry, circuit breaker,
+per-attempt timeout. Retries cover 5xx and transport failures only; 429, 401, 403 and 422 are not
+retried, for reasons recorded in [adr/0010](adr/0010-the-rebase-catalogue-client.md). The budget
+handler sits inside the pipeline, so a retry costs a call, which is what the provider counts.
+
+Nothing above `Vaga.Lumi.Infrastructure` sees the provider's JSON. The wire contracts mirror it
+exactly — snake_case, Portuguese field names, timestamps as strings — and `RebaseJobMapper` is the
+only crossing into `Vaga.Lumi.Application.Rebase`. The mapper treats the payload as untrusted:
+strings bounded, lists capped and de-duplicated, enumerations falling back instead of throwing, URLs
+kept only when absolute `http` or `https`, and the response body read under a size ceiling. It never
+throws on bad data; it counts what it refused, and a non-zero count is logged as the first sign of a
+contract change.
+
+One distinction is load-bearing. There is no "empty page": a body that cannot be read is an
+unexpected response, never zero jobs. The sync closes every job it did not see in a round, so the
+two must never arrive as the same value.
 
 ## The audit trail
 
