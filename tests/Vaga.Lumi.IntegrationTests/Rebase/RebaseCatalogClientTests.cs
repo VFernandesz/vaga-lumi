@@ -265,7 +265,10 @@ public sealed class RebaseCatalogClientTests : IAsyncLifetime
         var limit = 64 * 1024;
         var bytes = Encoding.UTF8.GetBytes(Body(JobJson("big", description: new string('x', 200_000))));
 
-        var client = new HttpClient(new UnmeasuredBodyHandler(bytes))
+        // Disposed, unlike the clients the other tests build: this one owns a handler that holds
+        // the responses it handed out, so letting it fall out of scope would leave that ownership
+        // chain decorative.
+        using var client = new HttpClient(new UnmeasuredBodyHandler(bytes))
         {
             BaseAddress = new Uri("https://rebase.invalid/api/v1/"),
         };
@@ -449,6 +452,18 @@ public sealed class RebaseCatalogClientTests : IAsyncLifetime
     {
         private readonly byte[] _body;
 
+        /// <summary>
+        /// The responses handed out, kept so this handler can dispose them.
+        /// </summary>
+        /// <remarks>
+        /// A handler normally gives ownership of the response to whoever called it, and the client
+        /// under test does dispose what it receives. Keeping a reference anyway costs one field and
+        /// makes the ownership visible to a reader and to static analysis, rather than leaving both
+        /// to infer it across the <see cref="HttpClient"/> boundary. Disposing twice is harmless:
+        /// <see cref="HttpResponseMessage.Dispose()"/> is idempotent.
+        /// </remarks>
+        private readonly List<HttpResponseMessage> _handedOut = [];
+
         public UnmeasuredBodyHandler(byte[] body) => _body = body;
 
         protected override Task<HttpResponseMessage> SendAsync(
@@ -459,10 +474,26 @@ public sealed class RebaseCatalogClientTests : IAsyncLifetime
 
             content.Headers.ContentLength = null;
 
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+
+            _handedOut.Add(response);
+
+            return Task.FromResult(response);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
             {
-                Content = content,
-            });
+                foreach (var response in _handedOut)
+                {
+                    response.Dispose();
+                }
+
+                _handedOut.Clear();
+            }
+
+            base.Dispose(disposing);
         }
     }
 
