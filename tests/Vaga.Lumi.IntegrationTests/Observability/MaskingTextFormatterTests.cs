@@ -29,7 +29,7 @@ public sealed class MaskingTextFormatterTests
     /// </summary>
     private static string Capture(Action<ILogger> write, bool json = true)
     {
-        var buffer = new StringWriter();
+        using var buffer = new StringWriter();
         var masker = new SensitiveDataMasker([ClientSecret]);
 
         var inner = json
