@@ -74,5 +74,15 @@ reports `Unhealthy` without one. The rule stayed, since a connection string quot
 configuration error is a likelier route than a driver leaking it, but the justification in the code
 now says what was observed instead of what was assumed.
 
+**Four code-scanning alerts are dismissed as "used in tests".** CodeQL reports *exposure of
+private information* on the formatter tests, because they log an e-mail address to a logger. The
+pattern is real and the context is the point: the address is `owner@example.com`, on the domain
+RFC 2606 reserves for exactly this, and each test asserts it does **not** appear in the output. The
+alternatives were worse. Renaming the constant makes the alert disappear without changing anything
+the test does, which is answering the scanner instead of the question. Dropping the e-mail from
+these tests would leave one of the four data kinds rule 10 names without a test proving it is
+redacted. The dismissals carry that reasoning as their comment, so they are visible in the security
+tab rather than silent.
+
 **Levels moved from `Logging` to `Serilog` in both hosts' `appsettings.json`.** The `Logging`
 section no longer does anything, so leaving it would be a setting that looks live and is not.
