@@ -1,65 +1,7 @@
-namespace Vaga.Lumi.Application.Rebase;
+namespace Vaga.Lumi.Domain.Catalog;
 
 /// <summary>
-/// Whether the advertiser hires in Brazil, as the catalogue reports it.
-/// </summary>
-/// <remarks>
-/// <see cref="Unknown"/> is a value the API itself returns, not a parse failure standing in for
-/// one. It matters: a job that may or may not hire in Brazil must not be filtered out as if the
-/// answer were "no".
-/// </remarks>
-public enum RebaseHiringInBrazil
-{
-    Unknown = 0,
-    Yes = 1,
-    No = 2,
-}
-
-/// <summary>
-/// How the work is done, when the catalogue says.
-/// </summary>
-public enum RebaseWorkMode
-{
-    Remote = 1,
-    Hybrid = 2,
-    Onsite = 3,
-}
-
-/// <summary>
-/// The seniority the catalogue assigned.
-/// </summary>
-/// <remarks>
-/// The API spells these in Portuguese (<c>júnior</c>, <c>pleno</c>, <c>sênior</c>, <c>staff</c>,
-/// <c>liderança</c>). They are translated here on purpose: the wire vocabulary is the provider's,
-/// and the scoring rules in a later phase should not be reading accented Portuguese string
-/// literals to decide a bonus.
-/// </remarks>
-public enum RebaseSeniority
-{
-    Junior = 1,
-    Mid = 2,
-    Senior = 3,
-    Staff = 4,
-    Leadership = 5,
-}
-
-/// <summary>
-/// The contract on offer.
-/// </summary>
-public enum RebaseHiringModel
-{
-    /// <summary>Contractor, the usual arrangement for Brazilian developers.</summary>
-    Pj = 1,
-
-    /// <summary>Employer of record, used by foreign companies hiring in Brazil.</summary>
-    Eor = 2,
-
-    /// <summary>Employment under the Brazilian labour code.</summary>
-    Clt = 3,
-}
-
-/// <summary>
-/// One job from the Rebase catalogue, in this application's own vocabulary.
+/// One job as the catalogue reports it, in this application's own vocabulary.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -74,7 +16,7 @@ public enum RebaseHiringModel
 /// through a typed object.
 /// </para>
 /// </remarks>
-public sealed record RebaseJob
+public sealed record CatalogJob
 {
     /// <summary>The natural key, and the only field an upsert is allowed to match on.</summary>
     public required string Slug { get; init; }
@@ -87,7 +29,7 @@ public sealed record RebaseJob
 
     public string? Location { get; init; }
 
-    public RebaseHiringInBrazil HiringInBrazil { get; init; }
+    public JobHiringInBrazil HiringInBrazil { get; init; }
 
     /// <summary>
     /// The catalogue's own remote flag, kept separately from <see cref="WorkMode"/>: the two
@@ -95,12 +37,12 @@ public sealed record RebaseJob
     /// </summary>
     public bool IsRemote { get; init; }
 
-    public RebaseWorkMode? WorkMode { get; init; }
+    public JobWorkMode? WorkMode { get; init; }
 
     /// <summary>Whether the curation confirmed the job really is remote.</summary>
     public bool RemoteVerified { get; init; }
 
-    public RebaseSeniority? Seniority { get; init; }
+    public JobSeniority? Seniority { get; init; }
 
     /// <summary>Every skill the catalogue tagged, normalised and de-duplicated.</summary>
     public IReadOnlyList<string> Skills { get; init; } = [];
@@ -111,7 +53,7 @@ public sealed record RebaseJob
     /// <summary>The skills the advert treats as a bonus.</summary>
     public IReadOnlyList<string> BonusSkills { get; init; } = [];
 
-    public IReadOnlyList<RebaseHiringModel> HiringModels { get; init; } = [];
+    public IReadOnlyList<JobHiringModel> HiringModels { get; init; } = [];
 
     public DateTimeOffset? PublishedAt { get; init; }
 

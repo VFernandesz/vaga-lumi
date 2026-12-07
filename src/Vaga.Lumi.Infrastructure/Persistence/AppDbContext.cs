@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Vaga.Lumi.Application.Abstractions;
 using Vaga.Lumi.Domain;
 using Vaga.Lumi.Domain.Auditing;
+using Vaga.Lumi.Domain.Catalog;
 using Vaga.Lumi.Domain.Credentials;
 using Vaga.Lumi.Domain.Users;
 
@@ -57,6 +58,17 @@ public sealed class AppDbContext : DbContext
     /// <see cref="UserSession"/>.
     /// </summary>
     public DbSet<UserSession> UserSessions => Set<UserSession>();
+
+    /// <summary>
+    /// The local copy of the provider's catalogue. Not personal and not filtered: the same job has
+    /// the same slug for everyone. See the remarks on <see cref="Job"/>.
+    /// </summary>
+    public DbSet<Job> Jobs => Set<Job>();
+
+    /// <summary>
+    /// The record of sync rounds. Shared like the catalogue it syncs.
+    /// </summary>
+    public DbSet<SyncRun> SyncRuns => Set<SyncRun>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

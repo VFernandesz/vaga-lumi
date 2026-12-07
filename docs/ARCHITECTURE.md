@@ -65,11 +65,11 @@ closes a project cycle. The tests cover what MSBuild cannot see, such as `Api �
 
 | Project | Today | Planned |
 | --- | --- | --- |
-| `Vaga.Lumi.Domain` | `User`, `UserSession`, `ProviderCredential`, `ProviderToken`, `AuditLog`, `IUserOwned` | `Job`, `Profile`, `JobMatch`, `Application`, scoring rules |
-| `Vaga.Lumi.Application` | the ports (`ICurrentUser`, `IRebaseCatalog`, …) and the `RebaseJob` records | use cases, DTOs, FluentValidation validators |
-| `Vaga.Lumi.Infrastructure` | `AppDbContext` with `UserId` scoping, four migrations, the masking log set-up, the Rebase clients with Polly and the shared call budget | `IFileStorage`, `IChatClient` adapters |
+| `Vaga.Lumi.Domain` | `User`, `UserSession`, `ProviderCredential`, `ProviderToken`, `AuditLog`, `Job`, `SyncRun`, `CatalogJob`, `IUserOwned` | `Profile`, `JobMatch`, `Application`, scoring rules |
+| `Vaga.Lumi.Application` | the ports (`ICurrentUser`, `IRebaseCatalog`, `ICatalogSource`, …) and the `CatalogSynchronizer` use case | more use cases, DTOs, FluentValidation validators |
+| `Vaga.Lumi.Infrastructure` | `AppDbContext` with `UserId` scoping, five migrations, the masking log set-up, the Rebase clients with Polly and the shared call budget, the catalogue stores | `IFileStorage`, `IChatClient` adapters |
 | `Vaga.Lumi.Api` | GitHub OAuth with a server-side session, antiforgery, `/me/credentials/rebase`, health probes, `ProblemDetails`, forwarded headers, OpenAPI | `/jobs`, `/applications`, `/profile`, rate limiting |
-| `Vaga.Lumi.Worker` | host that starts and stops cleanly | catalog sync at 06:15 and 18:15 BRT, match recalculation, PDF generation |
+| `Vaga.Lumi.Worker` | host that starts and stops cleanly | the schedule that triggers a sync round, match recalculation, PDF generation |
 | `tests/…UnitTests` | domain entities, `ProviderToken`, the catalogue query and result types | scoring, skill normalization, pipeline rules |
 | `tests/…IntegrationTests` | health probes, auth, user scoping and BOLA against PostgreSQL via Testcontainers, the Rebase clients against WireMock | grows with the endpoints |
 | `tests/…ArchitectureTests` | 6 layer rules | grows with the layers |
@@ -308,7 +308,8 @@ the marker, a destructuring policy refuses whole objects of sensitive types, and
 Nothing below exists in the repository today:
 
 - any screen beyond the status page and settings: the job list, filters, the kanban and the profile
-- the scheduled sync, the `Job` and `SyncRun` tables, and the outbox that mirrors actions back
+- anything that triggers a sync round: the worker still starts and stops without scheduling one
+- the outbox that mirrors "follow" and "hide" back to the provider
 - Markdown sanitisation, so nothing renders a job description yet
 - the scoring algorithm
 - resume generation and QuestPDF
@@ -350,6 +351,33 @@ contract change.
 One distinction is load-bearing. There is no "empty page": a body that cannot be read is an
 unexpected response, never zero jobs. The sync closes every job it did not see in a round, so the
 two must never arrive as the same value.
+
+## The local catalogue and a sync round
+
+`Job` is the local copy of the provider's catalogue, keyed on the slug, and `SyncRun` is one row per
+round. Neither is personal and neither is behind the global query filter: the same job has the same
+slug for everyone. What is personal is what a user does about a job, and each of those arrives later
+as its own entity with an owner. The catalogue's report of whether the fetching account hid a job is
+deliberately not stored — on a shared row, one user's choice would be everyone's.
+
+A round reads the catalogue page by page, upserts by slug, and only then closes what the provider no
+longer lists. "Only then" is the design: closing is the destructive half of a sync, and the sweep
+refuses to conclude anything from a partial read. A page that comes back with no usable jobs while
+the provider still claims there are more does not add up — a page of fifty entries the mapper
+refused looks exactly like the end of the catalogue — so the round stops and records why, closing
+nothing. An empty page the provider agrees is the whole story is a genuinely empty catalogue, and
+closing everything is then correct.
+
+Every page of a round is stamped with the round's start time rather than the moment of its own
+write, which makes closing an exact comparison instead of a race against a clock ticking mid-round.
+`Job.Refresh` reports whether anything the catalogue owns actually changed, which is what makes
+"running twice changes nothing" observable rather than merely claimed.
+
+The sync needs the Rebase token, which is the pressure most likely to break security rule 2. The
+port the use case depends on, `ICatalogSource`, therefore takes no token: its implementation finds
+the current user's credential through the global query filter, decrypts it, calls the catalogue
+client and lets the plaintext go out of scope. A use case cannot be handed a token by an interface
+that cannot express one. See [adr/0011](adr/0011-the-local-catalogue-and-the-sync-round.md).
 
 ## The audit trail
 

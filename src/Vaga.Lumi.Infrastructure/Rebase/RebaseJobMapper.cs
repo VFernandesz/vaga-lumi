@@ -1,5 +1,6 @@
 using System.Globalization;
 using Vaga.Lumi.Application.Rebase;
+using Vaga.Lumi.Domain.Catalog;
 using Vaga.Lumi.Infrastructure.Rebase.Contracts;
 
 namespace Vaga.Lumi.Infrastructure.Rebase;
@@ -28,37 +29,18 @@ namespace Vaga.Lumi.Infrastructure.Rebase;
 /// </remarks>
 internal static class RebaseJobMapper
 {
-    /// <summary>
-    /// The slug is the natural key and a unique index. It is the one field that is not truncated:
-    /// two long slugs sharing a prefix would collapse into one row and silently overwrite
-    /// each other, so an over-long slug costs the job instead.
-    /// </summary>
-    private const int SlugMaxLength = 200;
-
-    private const int TitleMaxLength = 300;
-    private const int CompanyNameMaxLength = 200;
-    private const int CompanySlugMaxLength = 200;
-    private const int LocationMaxLength = 200;
-
-    /// <summary>
-    /// A skill is a tag, not prose. Anything longer is not a skill that went slightly over, it is a
-    /// different kind of value, so it is dropped rather than truncated into a plausible-looking one.
-    /// </summary>
-    private const int SkillMaxLength = 80;
-
-    private const int MaxSkillsPerList = 100;
-
-    /// <summary>
-    /// Generous for an advert and still bounded. The sync writes this to a column and a later phase
-    /// sends it to an LLM, so an unbounded field here is a cost ceiling as much as a storage one.
-    /// </summary>
-    private const int DescriptionMaxLength = 200_000;
-
-    /// <summary>
-    /// The de facto ceiling browsers and proxies apply. A URL longer than this is not useful to
-    /// anyone, and this one is rendered as a link.
-    /// </summary>
-    private const int UrlMaxLength = 2048;
+    // The limits are Job's, not this mapper's. They are what the columns are sized to, so holding
+    // them in one place is what keeps a value from passing validation here and then failing to
+    // insert — the mapper truncates at exactly the length the entity refuses to exceed.
+    private const int SlugMaxLength = Job.SlugMaxLength;
+    private const int TitleMaxLength = Job.TitleMaxLength;
+    private const int CompanyNameMaxLength = Job.CompanyNameMaxLength;
+    private const int CompanySlugMaxLength = Job.CompanySlugMaxLength;
+    private const int LocationMaxLength = Job.LocationMaxLength;
+    private const int SkillMaxLength = Job.SkillMaxLength;
+    private const int MaxSkillsPerList = Job.MaxSkills;
+    private const int DescriptionMaxLength = Job.DescriptionMaxLength;
+    private const int UrlMaxLength = Job.UrlMaxLength;
 
     /// <summary>
     /// Reads a page of jobs.
@@ -75,7 +57,7 @@ internal static class RebaseJobMapper
             return null;
         }
 
-        var jobs = new List<RebaseJob>(entries.Count);
+        var jobs = new List<CatalogJob>(entries.Count);
         var rejected = 0;
 
         foreach (var entry in entries)
@@ -109,7 +91,7 @@ internal static class RebaseJobMapper
     /// Everything else degrades — a bad date becomes no date, an unknown work mode becomes no work
     /// mode — because a job with a usable key and title is still worth showing to its reader.
     /// </remarks>
-    internal static RebaseJob? MapJob(JobPayload? payload)
+    internal static CatalogJob? MapJob(JobPayload? payload)
     {
         if (payload is null)
         {
@@ -130,7 +112,7 @@ internal static class RebaseJobMapper
             return null;
         }
 
-        return new RebaseJob
+        return new CatalogJob
         {
             Slug = slug,
             Title = title,
@@ -215,7 +197,7 @@ internal static class RebaseJobMapper
         return kept;
     }
 
-    private static List<RebaseHiringModel> ReadHiringModels(IReadOnlyList<string?>? values)
+    private static List<JobHiringModel> ReadHiringModels(IReadOnlyList<string?>? values)
     {
         if (values is null || values.Count == 0)
         {
@@ -234,11 +216,11 @@ internal static class RebaseJobMapper
         ];
     }
 
-    private static RebaseHiringModel? ReadHiringModel(string? value) => Normalise(value) switch
+    private static JobHiringModel? ReadHiringModel(string? value) => Normalise(value) switch
     {
-        "pj" => RebaseHiringModel.Pj,
-        "eor" => RebaseHiringModel.Eor,
-        "clt" => RebaseHiringModel.Clt,
+        "pj" => JobHiringModel.Pj,
+        "eor" => JobHiringModel.Eor,
+        "clt" => JobHiringModel.Clt,
         _ => null,
     };
 
@@ -250,18 +232,18 @@ internal static class RebaseJobMapper
     /// here, because the two mean the same thing to a reader: nobody knows. A filter must therefore
     /// never treat Unknown as No.
     /// </remarks>
-    private static RebaseHiringInBrazil ReadHiringInBrazil(string? value) => Normalise(value) switch
+    private static JobHiringInBrazil ReadHiringInBrazil(string? value) => Normalise(value) switch
     {
-        "yes" => RebaseHiringInBrazil.Yes,
-        "no" => RebaseHiringInBrazil.No,
-        _ => RebaseHiringInBrazil.Unknown,
+        "yes" => JobHiringInBrazil.Yes,
+        "no" => JobHiringInBrazil.No,
+        _ => JobHiringInBrazil.Unknown,
     };
 
-    private static RebaseWorkMode? ReadWorkMode(string? value) => Normalise(value) switch
+    private static JobWorkMode? ReadWorkMode(string? value) => Normalise(value) switch
     {
-        "remote" => RebaseWorkMode.Remote,
-        "hybrid" => RebaseWorkMode.Hybrid,
-        "onsite" => RebaseWorkMode.Onsite,
+        "remote" => JobWorkMode.Remote,
+        "hybrid" => JobWorkMode.Hybrid,
+        "onsite" => JobWorkMode.Onsite,
         _ => null,
     };
 
@@ -275,13 +257,13 @@ internal static class RebaseJobMapper
     /// "sênior" into no seniority at all. The unaccented arm costs one line and removes a whole
     /// class of silent data loss.
     /// </remarks>
-    private static RebaseSeniority? ReadSeniority(string? value) => Normalise(value) switch
+    private static JobSeniority? ReadSeniority(string? value) => Normalise(value) switch
     {
-        "júnior" or "junior" => RebaseSeniority.Junior,
-        "pleno" => RebaseSeniority.Mid,
-        "sênior" or "senior" => RebaseSeniority.Senior,
-        "staff" => RebaseSeniority.Staff,
-        "liderança" or "lideranca" => RebaseSeniority.Leadership,
+        "júnior" or "junior" => JobSeniority.Junior,
+        "pleno" => JobSeniority.Mid,
+        "sênior" or "senior" => JobSeniority.Senior,
+        "staff" => JobSeniority.Staff,
+        "liderança" or "lideranca" => JobSeniority.Leadership,
         _ => null,
     };
 
