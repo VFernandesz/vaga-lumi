@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Options;
 using Vaga.Lumi.Application.Abstractions;
 using Vaga.Lumi.Infrastructure.Persistence;
 using Vaga.Lumi.Infrastructure.Rebase;
@@ -65,7 +64,7 @@ public static class DependencyInjection
         // to nobody — or worse, to a default user.
 
         AddDataProtection(services, configuration);
-        AddRebaseClient(services, configuration);
+        RebaseClientRegistration.AddRebaseClients(services, configuration);
 
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<ProviderCredentialProtector>();
@@ -110,28 +109,5 @@ public static class DependencyInjection
         services.AddDataProtection()
             .SetApplicationName(DataProtectionApplicationName)
             .PersistKeysToFileSystem(directory);
-    }
-
-    private static void AddRebaseClient(IServiceCollection services, IConfiguration configuration)
-    {
-        services.AddOptions<RebaseOptions>()
-            .Bind(configuration.GetSection(RebaseOptions.SectionName))
-            .Validate(
-                options => options.IsValid(),
-                $"'{RebaseOptions.SectionName}' is invalid: the base address must be an absolute "
-                + "https URL and the timeout must be between one second and one minute.");
-
-        services.AddHttpClient<IRebaseTokenProbe, RebaseTokenProbe>((provider, client) =>
-        {
-            var options = provider.GetRequiredService<IOptions<RebaseOptions>>().Value;
-
-            client.BaseAddress = options.ResolvedBaseAddress;
-            client.Timeout = options.Timeout;
-
-            // Identifies this instance to the API without naming its owner. Security rule: nothing
-            // personal travels in a header to a third party.
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("VagaLumi/1.0");
-            client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
-        });
     }
 }
