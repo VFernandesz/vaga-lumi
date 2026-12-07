@@ -72,7 +72,7 @@
       API is used deserves to be declared rather than inherited: otherwise a Polly upgrade that
       drops the dependency becomes a compile error in unrelated code.
     -->
-    <PackageVersion Include="System.Threading.RateLimiting" Version="10.0.15" />
+    <PackageVersion Include="System.Threading.RateLimiting" Version="11.0.0" />
   </ItemGroup>
 
   <ItemGroup Label="Persistence">
