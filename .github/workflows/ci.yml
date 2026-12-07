@@ -248,7 +248,10 @@ jobs:
       - name: Confirm the worker is up and the database is not exposed
         run: |
           docker compose ps
-          docker compose logs worker --no-color | grep -F "Worker started"
+          # This line proves more than "the process is alive": the worker only reaches its
+          # scheduler after AddInfrastructure accepted the connection string and the Data
+          # Protection keys directory, both of which are fatal when missing.
+          docker compose logs worker --no-color | grep -F "The catalogue sync is scheduled for"
           # The database must not be reachable from the host.
           if curl --silent --max-time 3 telnet://127.0.0.1:5432 2>/dev/null; then
             echo "::error::the database port is published to the host"
