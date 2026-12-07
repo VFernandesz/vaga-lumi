@@ -3,6 +3,12 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.DataProtection" />
     <PackageReference Include="Microsoft.Extensions.Http" />
+    <!--
+      BackgroundService for the scheduled sync, and ValidateOnStart for its options. Already here
+      transitively through Serilog.Extensions.Hosting; declared because this assembly names the
+      types, so a change in Serilog's dependencies cannot silently remove them.
+    -->
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
     <PackageReference Include="Microsoft.Extensions.Http.Resilience" />
     <PackageReference Include="System.Threading.RateLimiting" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />

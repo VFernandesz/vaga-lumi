@@ -1824,6 +1824,7 @@
         "type": "Project",
         "dependencies": {
           "Microsoft.AspNetCore.DataProtection": "[10.0.15, )",
+          "Microsoft.Extensions.Hosting": "[10.0.15, )",
           "Microsoft.Extensions.Http": "[10.0.15, )",
           "Microsoft.Extensions.Http.Resilience": "[10.11.1, )",
           "Npgsql.EntityFrameworkCore.PostgreSQL": "[10.0.4, )",

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Vaga.Lumi.Application.Abstractions;
 using Vaga.Lumi.Application.Catalog;
 using Vaga.Lumi.Infrastructure.Persistence;
@@ -76,6 +77,14 @@ public static class DependencyInjection
         services.AddScoped<IJobCatalogStore, JobCatalogStore>();
         services.AddScoped<ISyncRunStore, SyncRunStore>();
         services.AddScoped<ICatalogSource, CurrentUserCatalogSource>();
+        services.AddScoped<ICatalogSyncTargets, CatalogSyncTargets>();
+
+        // A singleton with no shared state: it opens a connection per lock and hands back a handle
+        // that owns it. The connection string is captured here because that is where it is read and
+        // validated; it is never logged, and the lock itself holds nothing personal.
+        services.AddSingleton<ISyncLock>(provider => new PostgresAdvisoryLock(
+            connectionString,
+            provider.GetRequiredService<ILogger<PostgresAdvisoryLock>>()));
 
         // The use case itself. It lives in the application layer, which has no DI package of its
         // own, so its registration belongs here with the ports it depends on.

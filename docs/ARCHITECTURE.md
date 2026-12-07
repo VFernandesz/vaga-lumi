@@ -66,11 +66,11 @@ closes a project cycle. The tests cover what MSBuild cannot see, such as `Api �
 | Project | Today | Planned |
 | --- | --- | --- |
 | `Vaga.Lumi.Domain` | `User`, `UserSession`, `ProviderCredential`, `ProviderToken`, `AuditLog`, `Job`, `SyncRun`, `CatalogJob`, `IUserOwned` | `Profile`, `JobMatch`, `Application`, scoring rules |
-| `Vaga.Lumi.Application` | the ports (`ICurrentUser`, `IRebaseCatalog`, `ICatalogSource`, …) and the `CatalogSynchronizer` use case | more use cases, DTOs, FluentValidation validators |
-| `Vaga.Lumi.Infrastructure` | `AppDbContext` with `UserId` scoping, five migrations, the masking log set-up, the Rebase clients with Polly and the shared call budget, the catalogue stores | `IFileStorage`, `IChatClient` adapters |
+| `Vaga.Lumi.Application` | the ports (`ICurrentUser`, `IRebaseCatalog`, `ICatalogSource`, `ISyncLock`, `ICatalogSyncTargets`, …), the `CatalogSynchronizer` use case and `SyncSchedule` | more use cases, DTOs, FluentValidation validators |
+| `Vaga.Lumi.Infrastructure` | `AppDbContext` with `UserId` scoping, five migrations, the masking log set-up, the Rebase clients with Polly and the shared call budget, the catalogue stores, the scheduled sync and its advisory lock | `IFileStorage`, `IChatClient` adapters |
 | `Vaga.Lumi.Api` | GitHub OAuth with a server-side session, antiforgery, `/me/credentials/rebase`, health probes, `ProblemDetails`, forwarded headers, OpenAPI | `/jobs`, `/applications`, `/profile`, rate limiting |
-| `Vaga.Lumi.Worker` | host that starts and stops cleanly | the schedule that triggers a sync round, match recalculation, PDF generation |
-| `tests/…UnitTests` | domain entities, `ProviderToken`, the catalogue query and result types | scoring, skill normalization, pipeline rules |
+| `Vaga.Lumi.Worker` | host that composes the infrastructure and the twice-daily catalogue sync | match recalculation, PDF generation |
+| `tests/…UnitTests` | domain entities, `ProviderToken`, the catalogue query and result types, the sync schedule | scoring, skill normalization, pipeline rules |
 | `tests/…IntegrationTests` | health probes, auth, user scoping and BOLA against PostgreSQL via Testcontainers, the Rebase clients against WireMock | grows with the endpoints |
 | `tests/…ArchitectureTests` | 6 layer rules | grows with the layers |
 | `web/` | App Router shell, server-side health call, CSP nonce | job list, filters, kanban, profile, shadcn/ui |
@@ -99,7 +99,7 @@ flowchart LR
     Web -->|"/api/* forwarded<br/>server-side"| Api
     Api --> Db
     Worker --> Db
-    Worker -.->|"planned"| Rebase
+    Worker --> Rebase
     Worker -.->|"planned"| Llm
 
     classDef svc fill:#eef2ff,stroke:#4338ca,stroke-width:1px,color:#1e1b4b
@@ -117,6 +117,11 @@ Four properties this diagram is really about, all verified by the `Container ima
 - **`api` publishes `8080` bound to `127.0.0.1`**, not to every interface on the machine.
 - **`web` publishes `3000`, also bound to `127.0.0.1`.** It is the only service a browser touches.
 - **`worker` publishes nothing.** It only reaches out.
+
+`worker` mounts the same `dpkeys` volume as `api`, at the same path. That is not duplication for
+convenience: the worker decrypts the Rebase token the API encrypted, and Data Protection cannot read
+a payload written by another key ring. Leaving the setting out stops the worker at start-up rather
+than producing a sync that mysteriously finds no credential.
 
 Both .NET services run from chiseled images — no shell, no package manager — as a non-root user
 (`uid 1654`), with a read-only root filesystem and every Linux capability dropped. `web` runs the
@@ -308,7 +313,6 @@ the marker, a destructuring policy refuses whole objects of sensitive types, and
 Nothing below exists in the repository today:
 
 - any screen beyond the status page and settings: the job list, filters, the kanban and the profile
-- anything that triggers a sync round: the worker still starts and stops without scheduling one
 - the outbox that mirrors "follow" and "hide" back to the provider
 - Markdown sanitisation, so nothing renders a job description yet
 - the scoring algorithm
@@ -378,6 +382,35 @@ port the use case depends on, `ICatalogSource`, therefore takes no token: its im
 the current user's credential through the global query filter, decrypts it, calls the catalogue
 client and lets the plaintext go out of scope. A use case cannot be handed a token by an interface
 that cannot express one. See [adr/0011](adr/0011-the-local-catalogue-and-the-sync-round.md).
+
+## Scheduling a sync round
+
+The worker waits for the next slot, takes a lock, and runs one round. The slots are `HH:mm` times in
+UTC — `09:15` and `21:15` by default, which are 06:15 and 18:15 in São Paulo, a quarter of an hour
+after the provider refreshes. UTC rather than a named zone because
+`TimeZoneInfo.FindSystemTimeZoneById("America/Sao_Paulo")` throws under `InvariantGlobalization`,
+which is how every project here builds: the zone works in the container and fails on the machine the
+code is written on. `SyncSchedule` is a pure function of the clock and that list, so the arithmetic
+is a unit test and the service around it is a wait and a call.
+
+A background round has no request to read an identity from, and `AddInfrastructure` registers no
+`ICurrentUser` on purpose. The worker supplies its own: it opens a scope per user, declares whose
+data that scope is for, and everything inside behaves as it does for a request — the same filter,
+the same credential lookup, the same guard on writes. The identity can be declared once per scope,
+because the context in it has already resolved its filter. `AddCatalogSync` refuses to run in a host
+that already has an `ICurrentUser`, since registering both would silently scope the API's requests
+to whatever a background scope last declared.
+
+Learning which users to open a scope for is the one query in the solution that calls
+`IgnoreQueryFilters()` on a personal table. It projects `UserId` alone — no ciphertext, no key
+version, no row — and those ids are used only to open scopes where the filter applies again.
+
+One round per pass, not one per account: the catalogue is the provider's, so a second round would
+re-read the same pages for the same rows. The remaining credentials are tried only when a round
+fails, which is what keeps a revoked token from leaving the catalogue stale. Two instances are kept
+apart by a PostgreSQL advisory lock on its own connection, taken with `pg_try_advisory_lock` and
+never waited for — the instance holding it is doing the same work. See
+[adr/0012](adr/0012-scheduling-the-sync-round.md).
 
 ## The audit trail
 
