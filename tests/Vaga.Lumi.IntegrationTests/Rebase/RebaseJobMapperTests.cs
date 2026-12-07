@@ -1,4 +1,5 @@
 using Vaga.Lumi.Application.Rebase;
+using Vaga.Lumi.Domain.Catalog;
 using Vaga.Lumi.Infrastructure.Rebase;
 using Vaga.Lumi.Infrastructure.Rebase.Contracts;
 
@@ -130,15 +131,15 @@ public sealed class RebaseJobMapperTests
         Assert.Equal("Acme", job.CompanyName);
         Assert.Equal("acme", job.CompanySlug);
         Assert.Equal("Remoto - Brasil", job.Location);
-        Assert.Equal(RebaseHiringInBrazil.Yes, job.HiringInBrazil);
+        Assert.Equal(JobHiringInBrazil.Yes, job.HiringInBrazil);
         Assert.True(job.IsRemote);
-        Assert.Equal(RebaseWorkMode.Remote, job.WorkMode);
+        Assert.Equal(JobWorkMode.Remote, job.WorkMode);
         Assert.True(job.RemoteVerified);
-        Assert.Equal(RebaseSeniority.Senior, job.Seniority);
+        Assert.Equal(JobSeniority.Senior, job.Seniority);
         Assert.Equal([".NET", "PostgreSQL"], job.Skills);
         Assert.Equal([".NET"], job.CoreSkills);
         Assert.Equal(["Kafka"], job.BonusSkills);
-        Assert.Equal([RebaseHiringModel.Pj, RebaseHiringModel.Clt], job.HiringModels);
+        Assert.Equal([JobHiringModel.Pj, JobHiringModel.Clt], job.HiringModels);
         Assert.Equal("https://rebasedev.com.br/jobs/dotnet-developer-acme", job.SourceUrl);
         Assert.Equal("https://acme.example/apply", job.ApplyUrl);
         Assert.Equal("## Sobre", job.DescriptionMarkdown);
@@ -268,25 +269,25 @@ public sealed class RebaseJobMapperTests
     }
 
     [Theory]
-    [InlineData("yes", RebaseHiringInBrazil.Yes)]
-    [InlineData("YES", RebaseHiringInBrazil.Yes)]
-    [InlineData("no", RebaseHiringInBrazil.No)]
-    [InlineData("unknown", RebaseHiringInBrazil.Unknown)]
-    [InlineData("perhaps", RebaseHiringInBrazil.Unknown)]
-    [InlineData(null, RebaseHiringInBrazil.Unknown)]
-    public void MapJob_Reads_TheHiringInBrazilFlag(string? value, RebaseHiringInBrazil expected)
+    [InlineData("yes", JobHiringInBrazil.Yes)]
+    [InlineData("YES", JobHiringInBrazil.Yes)]
+    [InlineData("no", JobHiringInBrazil.No)]
+    [InlineData("unknown", JobHiringInBrazil.Unknown)]
+    [InlineData("perhaps", JobHiringInBrazil.Unknown)]
+    [InlineData(null, JobHiringInBrazil.Unknown)]
+    public void MapJob_Reads_TheHiringInBrazilFlag(string? value, JobHiringInBrazil expected)
     {
         Assert.Equal(expected, RebaseJobMapper.MapJob(Payload() with { HiresInBrazil = value })?.HiringInBrazil);
     }
 
     [Theory]
-    [InlineData("remote", RebaseWorkMode.Remote)]
-    [InlineData("Hybrid", RebaseWorkMode.Hybrid)]
-    [InlineData("onsite", RebaseWorkMode.Onsite)]
+    [InlineData("remote", JobWorkMode.Remote)]
+    [InlineData("Hybrid", JobWorkMode.Hybrid)]
+    [InlineData("onsite", JobWorkMode.Onsite)]
     [InlineData("hibrido", null)]
     [InlineData("", null)]
     [InlineData(null, null)]
-    public void MapJob_Reads_TheWorkMode(string? value, RebaseWorkMode? expected)
+    public void MapJob_Reads_TheWorkMode(string? value, JobWorkMode? expected)
     {
         Assert.Equal(expected, RebaseJobMapper.MapJob(Payload() with { WorkMode = value })?.WorkMode);
     }
@@ -297,18 +298,18 @@ public sealed class RebaseJobMapperTests
     /// role with no seniority at all.
     /// </summary>
     [Theory]
-    [InlineData("júnior", RebaseSeniority.Junior)]
-    [InlineData("junior", RebaseSeniority.Junior)]
-    [InlineData("pleno", RebaseSeniority.Mid)]
-    [InlineData("sênior", RebaseSeniority.Senior)]
-    [InlineData("senior", RebaseSeniority.Senior)]
-    [InlineData("SÊNIOR", RebaseSeniority.Senior)]
-    [InlineData("staff", RebaseSeniority.Staff)]
-    [InlineData("liderança", RebaseSeniority.Leadership)]
-    [InlineData("lideranca", RebaseSeniority.Leadership)]
+    [InlineData("júnior", JobSeniority.Junior)]
+    [InlineData("junior", JobSeniority.Junior)]
+    [InlineData("pleno", JobSeniority.Mid)]
+    [InlineData("sênior", JobSeniority.Senior)]
+    [InlineData("senior", JobSeniority.Senior)]
+    [InlineData("SÊNIOR", JobSeniority.Senior)]
+    [InlineData("staff", JobSeniority.Staff)]
+    [InlineData("liderança", JobSeniority.Leadership)]
+    [InlineData("lideranca", JobSeniority.Leadership)]
     [InlineData("principal", null)]
     [InlineData(null, null)]
-    public void MapJob_Reads_TheSeniority(string? value, RebaseSeniority? expected)
+    public void MapJob_Reads_TheSeniority(string? value, JobSeniority? expected)
     {
         Assert.Equal(expected, RebaseJobMapper.MapJob(Payload() with { Seniority = value })?.Seniority);
     }
@@ -322,7 +323,7 @@ public sealed class RebaseJobMapperTests
         });
 
         Assert.Equal(
-            [RebaseHiringModel.Pj, RebaseHiringModel.Clt, RebaseHiringModel.Eor],
+            [JobHiringModel.Pj, JobHiringModel.Clt, JobHiringModel.Eor],
             job?.HiringModels);
     }
 

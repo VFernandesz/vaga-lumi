@@ -1,3 +1,5 @@
+using Vaga.Lumi.Domain.Catalog;
+
 namespace Vaga.Lumi.Application.Rebase;
 
 /// <summary>
@@ -46,6 +48,13 @@ public enum RebaseCatalogOutcome
     /// It is also not an empty page: an empty page would make the sync close every open job.
     /// </summary>
     UnexpectedResponse = 6,
+
+    /// <summary>
+    /// There is no usable credential for this user: none stored, or one whose ciphertext can no
+    /// longer be decrypted. Kept apart from <see cref="TokenInvalid"/> because nothing was asked of
+    /// the provider — a round that ends here spent no call and learned nothing about any token.
+    /// </summary>
+    NoCredential = 7,
 }
 
 /// <summary>
@@ -58,7 +67,7 @@ public enum RebaseCatalogOutcome
 /// </remarks>
 public sealed record RebaseJobPage
 {
-    public IReadOnlyList<RebaseJob> Jobs { get; init; } = [];
+    public IReadOnlyList<CatalogJob> Jobs { get; init; } = [];
 
     public int Total { get; init; }
 

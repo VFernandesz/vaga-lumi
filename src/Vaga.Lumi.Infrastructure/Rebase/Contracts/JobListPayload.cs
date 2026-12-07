@@ -10,7 +10,7 @@ namespace Vaga.Lumi.Infrastructure.Rebase.Contracts;
 /// These types mirror the provider's JSON and nothing else: snake_case names, Portuguese field
 /// names, string enumerations, and timestamps left as strings. They never leave the infrastructure
 /// layer — <see cref="RebaseJobMapper"/> turns them into the application's own
-/// <see cref="Application.Rebase.RebaseJob"/>.
+/// <see cref="Domain.Catalog.CatalogJob"/>.
 /// </para>
 /// <para>
 /// Every scalar that is not a counter is nullable, including ones the OpenAPI document marks as
