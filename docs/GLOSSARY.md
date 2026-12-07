@@ -429,6 +429,16 @@ se perde.
 de uma vaga ficam nele. O índice **GIN** (*Generalized Inverted Index*) é o que torna rápida a
 pergunta "quais vagas contêm a skill X".
 
+### Advisory lock
+
+Trava de aplicação do PostgreSQL: um número que uma sessão pede com `pg_try_advisory_lock` e que
+nenhuma outra consegue enquanto ela o tiver. Não é tabela nem linha — **pertence à sessão**, então um
+container morto no meio do trabalho perde a conexão e a trava cai com ela.
+
+É assim que duas instâncias do Vaga.Lumi não sincronizam o mesmo catálogo ao mesmo tempo. O `try` do
+nome importa: quem não consegue a trava **não espera**, porque o que ele esperaria é exatamente o
+trabalho que o outro já está fazendo — então pula o horário e volta no próximo.
+
 ### Testcontainers
 
 Sobe um PostgreSQL de verdade num container durante os testes, em vez de fingir com um banco em
@@ -609,10 +619,24 @@ Imagens .NET mínimas: **sem shell e sem gerenciador de pacotes**. Se alguém co
 dentro do container, não encontra `bash`, `curl` nem `apt` para ir adiante. Combinadas aqui com
 usuário não root, sistema de arquivos somente leitura e todas as capabilities do Linux removidas.
 
+### BackgroundService
+
+A classe base do .NET para uma tarefa que roda junto com o host, do início ao fim da vida dele. É o
+agendador da sincronização aqui: espera o próximo horário, roda uma rodada, repete. Dois horários
+fixos por dia não pedem mais que isso.
+
 ### Hangfire
 
 Agendador de tarefas em segundo plano para .NET, com estado no PostgreSQL. Entra se o agendamento
-da sincronização ficar mais complexo que um `BackgroundService`.
+da sincronização ficar mais complexo que um [BackgroundService](#backgroundservice).
+
+### Horário em UTC
+
+Os horários da sincronização são UTC (`09:15` e `21:15`), não `America/Sao_Paulo`. Motivo prático:
+com `InvariantGlobalization` ligado — como tudo aqui compila — procurar um fuso pelo nome lança
+exceção no Windows e funciona no container, o que é o pior dos dois mundos. O Brasil não tem horário
+de verão desde 2019, então UTC−3 é constante e aqueles dois horários são 06:15 e 18:15 em São Paulo.
+Veja [adr/0012](adr/0012-scheduling-the-sync-round.md).
 
 ---
 

@@ -75,6 +75,13 @@ services:
     environment:
       DOTNET_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
       ConnectionStrings__Default: Host=db;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
+      # The same path as the API, backed by the same volume below. Not a convenience: the worker
+      # decrypts the Rebase token the API encrypted, and Data Protection cannot read a payload
+      # written by another key ring.
+      DataProtection__KeysDirectory: /keys
+    volumes:
+      # The API's key ring, mounted here as well. See the note on the api service.
+      - dpkeys:/keys
     read_only: true
     tmpfs:
       - /tmp

@@ -309,7 +309,7 @@ Seis fases em sequência; cada uma termina com algo demonstrável e com os contr
 **Fase 2 — Sincronização** (pronta quando o catálogo atualiza sozinho duas vezes por dia)
 
 - [x] Cliente tipado da Rebase com Polly e *rate limiter*
-- [ ] Job agendado com *upsert* por `Slug`, fechamento de vagas e `SyncRun`
+- [x] Job agendado com *upsert* por `Slug`, fechamento de vagas e `SyncRun`
 - [ ] Testes de integração com WireMock (429, 401, 5xx)
 - [ ] Sanitização do Markdown dos anúncios
 
