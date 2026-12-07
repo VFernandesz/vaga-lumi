@@ -516,7 +516,14 @@ dizer "este token é de quem e vale até quando"), então a sonda tem de ser uma
 ### WireMock
 
 Servidor HTTP falso para os testes. Simula as respostas da Rebase — inclusive 429, 500 e timeout —
-sem depender da API real nem gastar a cota.
+sem depender da API real nem gastar a cota. É assim que as respostas ruins, que a API de verdade dá
+raramente e na hora errada, podem ser testadas sem esperar que aconteçam por sorte.
+
+Os testes do cliente falam com ele em HTTP comum. Os que sobem a aplicação inteira falam em HTTPS,
+porque as configurações do cliente recusam outra coisa — o token vai no cabeçalho de toda chamada.
+Nesses, o teste gera o próprio certificado, entrega ao servidor falso e aceita exatamente aquele:
+aceitar qualquer certificado seria o único hábito desses arquivos que daria problema se alguém o
+copiasse para a aplicação.
 
 ---
 

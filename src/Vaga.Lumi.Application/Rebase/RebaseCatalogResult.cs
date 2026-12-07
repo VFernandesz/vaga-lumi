@@ -16,8 +16,9 @@ public enum RebaseCatalogOutcome
     Success = 1,
 
     /// <summary>
-    /// 401: the token is absent, malformed or revoked. The round stops and the credential is
-    /// marked invalid, so a screen can ask for a new one.
+    /// 401: the token is absent, malformed or revoked. The round stops and records this as the
+    /// reason. Marking the stored credential invalid, so a screen can ask for a new one, is a
+    /// separate change: this is the only outcome that may ever do so.
     /// </summary>
     TokenInvalid = 2,
 
