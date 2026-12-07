@@ -92,12 +92,19 @@ internal sealed partial class CatalogSyncWorker : BackgroundService
     /// Runs a pass, surviving whatever it throws.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// An exception escaping <see cref="ExecuteAsync"/> stops the host — that is the default
     /// <see cref="BackgroundServiceExceptionBehavior"/> — so a single bad round would take the
     /// worker down until something restarted it, and the next slot would never come. A round is
     /// idempotent, so the honest response to a failure is to record it and wait for the next one.
     /// The exception is logged through the formatter that masks sensitive values, which is why it
     /// can be logged whole rather than reduced to its type name.
+    /// </para>
+    /// <para>
+    /// Everything except running out of memory. A process in that state is not one to log from and
+    /// go back to sleep in for twelve hours; letting it end is what gets it restarted by the
+    /// container runtime, which is the only recovery available.
+    /// </para>
     /// </remarks>
     private async Task RunAsync(CancellationToken stoppingToken)
     {
@@ -109,7 +116,7 @@ internal sealed partial class CatalogSyncWorker : BackgroundService
         {
             LogStoppedMidRound(_logger);
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             LogRoundThrew(_logger, exception);
         }
