@@ -319,7 +319,8 @@ Seis fases em sequência; cada uma termina com algo demonstrável e com os contr
 - [x] Cálculo de `JobMatch` versionado e testado
 - [x] Tela de vagas ordenada pela nota, com filtros na URL
 - [x] Página da vaga com o anúncio sanitizado e o motivo da nota
-- [ ] Acompanhar e ocultar uma vaga (com *outbox* para a Rebase)
+- [x] Acompanhar e ocultar uma vaga (decisão local, com filtro na lista)
+- [ ] *Outbox* que leva a decisão para a Rebase, com repetição e *backoff*
 
 **Fase 4 — Pipeline e currículo adaptado** (pronta quando gero um PDF por vaga e acompanho a candidatura)
 

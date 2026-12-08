@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Vaga.Lumi.Application.Abstractions;
+using Vaga.Lumi.Application.Interests;
 using Vaga.Lumi.Application.Jobs;
 using Vaga.Lumi.Domain.Catalog;
+using Vaga.Lumi.Domain.Interests;
 using Vaga.Lumi.Domain.Matching;
 
 namespace Vaga.Lumi.Infrastructure.Persistence;
@@ -71,6 +73,14 @@ internal sealed class JobListStore : IJobListStore
                         row.Match.SkillsUnknown,
                         row.Match.Matched.Select(skill => skill.Name).ToList(),
                         row.Match.Missing.Select(skill => skill.Name).ToList()),
+                Interest = row.Interest == null
+                    ? JobInterestState.None(row.Job.Slug)
+                    : new JobInterestState(
+                        row.Job.Slug,
+                        row.Interest.Tracked,
+                        row.Interest.TrackedAt,
+                        row.Interest.Hidden,
+                        row.Interest.HiddenAt),
             })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -93,7 +103,17 @@ internal sealed class JobListStore : IJobListStore
             from job in _context.Jobs.AsNoTracking()
             join match in _context.JobMatches on job.Id equals match.JobId into scored
             from match in scored.DefaultIfEmpty()
-            select new Row { Job = job, Match = match };
+            join interest in _context.JobInterests on job.Id equals interest.JobId into decided
+            from interest in decided.DefaultIfEmpty()
+            select new Row { Job = job, Match = match, Interest = interest };
+
+        if (!query.IncludeHidden)
+        {
+            // The only filter here that drops a job the reader did not name on this request. They
+            // named it when they hid it, and `?ocultas=1` undoes that for a visit. A job with no
+            // row at all is not hidden, which is why this tests the flag and not the join.
+            rows = rows.Where(row => row.Interest == null || !row.Interest.Hidden);
+        }
 
         if (query.Status is { } status)
         {
@@ -158,11 +178,21 @@ internal sealed class JobListStore : IJobListStore
         .ThenByDescending(row => row.Job.PublishedAt ?? NoDate)
         .ThenBy(row => row.Job.Id);
 
-    /// <summary>A job and this reader's score for it, which may be absent.</summary>
+    /// <summary>
+    /// A job with this reader's score and decision beside it, either of which may be absent.
+    /// </summary>
+    /// <remarks>
+    /// Two left joins against filtered sets. Both filters land inside their join because the join
+    /// reads each set as a set — the distinction <c>ListAsync</c>'s remarks spell out for the
+    /// score, and the one that keeps another reader's hidden job from disappearing from this
+    /// reader's list.
+    /// </remarks>
     private sealed class Row
     {
         public required Job Job { get; init; }
 
         public JobMatch? Match { get; init; }
+
+        public JobInterest? Interest { get; init; }
     }
 }

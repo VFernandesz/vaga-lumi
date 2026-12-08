@@ -2,10 +2,12 @@ using Microsoft.EntityFrameworkCore;
 using Vaga.Lumi.Application.Jobs;
 using Vaga.Lumi.Application.Matching;
 using Vaga.Lumi.Domain.Catalog;
+using Vaga.Lumi.Domain.Interests;
 using Vaga.Lumi.Domain.Matching;
 using Vaga.Lumi.Domain.Skills;
 using Vaga.Lumi.Domain.Users;
 using Vaga.Lumi.Infrastructure.Persistence;
+using Vaga.Lumi.IntegrationTests.Persistence;
 
 namespace Vaga.Lumi.IntegrationTests.Jobs;
 
@@ -35,6 +37,9 @@ public sealed class JobDetailStoreTests : IAsyncLifetime
 
         await context.Database.MigrateAsync(TestContext.Current.CancellationToken);
         await context.JobMatches
+            .IgnoreQueryFilters()
+            .ExecuteDeleteAsync(TestContext.Current.CancellationToken);
+        await context.JobInterests
             .IgnoreQueryFilters()
             .ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         await context.Jobs.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
@@ -210,6 +215,56 @@ public sealed class JobDetailStoreTests : IAsyncLifetime
         Assert.Equal(Now.AddDays(-1), job?.ClosedAt);
     }
 
+    [Fact]
+    public async Task Find_Answers_TheReadersOwnDecision()
+    {
+        var reader = await SeedUserAsync();
+        await SeedJobAsync("backend-dev");
+        await DecideAsync(reader, "backend-dev", JobInterestAction.Track);
+
+        var job = await FindAsync(reader, "backend-dev");
+
+        Assert.True(job?.Interest.Tracked);
+        Assert.Equal(Now, job?.Interest.TrackedAt);
+        Assert.False(job?.Interest.Hidden);
+    }
+
+    /// <summary>
+    /// A job nobody has decided anything about has no row, and the page gets two falses rather than
+    /// a null to handle.
+    /// </summary>
+    [Fact]
+    public async Task Find_Answers_NoDecision_AsNoDecision()
+    {
+        var reader = await SeedUserAsync();
+        await SeedJobAsync("backend-dev");
+
+        var job = await FindAsync(reader, "backend-dev");
+
+        Assert.Equal("backend-dev", job?.Interest.Slug);
+        Assert.False(job?.Interest.Tracked);
+        Assert.False(job?.Interest.Hidden);
+    }
+
+    /// <summary>
+    /// Security rule 3 on the second join. Alice hiding the job does not hide it from Bob, and the
+    /// page Bob opens says he has decided nothing — not that she has.
+    /// </summary>
+    [Fact]
+    public async Task Find_Answers_OnlyTheReadersOwnDecision()
+    {
+        var alice = await SeedUserAsync();
+        var bob = await SeedUserAsync();
+        await SeedJobAsync("backend-dev");
+
+        await DecideAsync(alice, "backend-dev", JobInterestAction.Hide);
+
+        var asBob = await FindAsync(bob, "backend-dev");
+
+        Assert.NotNull(asBob);
+        Assert.False(asBob.Interest.Hidden);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
@@ -229,6 +284,16 @@ public sealed class JobDetailStoreTests : IAsyncLifetime
 
         return await new JobDetailStore(context)
             .FindAsync(slug, TestContext.Current.CancellationToken);
+    }
+
+    private async Task DecideAsync(Guid user, string slug, JobInterestAction action)
+    {
+        using var context = CreateContext(user);
+
+        var applied = await new JobInterestStore(context, new FakeTimeProvider(Now))
+            .ApplyAsync(slug, action, TestContext.Current.CancellationToken);
+
+        Assert.NotNull(applied);
     }
 
     private async Task ScoreAsync(Guid user, Guid job, int value)

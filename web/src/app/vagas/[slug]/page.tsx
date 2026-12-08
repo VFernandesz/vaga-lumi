@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { Advert } from "@/app/_components/advert";
+import { JobActions } from "@/app/_components/job-actions";
 import {
   IMPORTANCES,
   WORK_MODES,
@@ -227,6 +228,16 @@ async function Detail({ params }: { params: Params }) {
             {day(job.closedAt) === null ? "" : ` (fechada em ${day(job.closedAt)})`}.
           </p>
         )}
+        <JobActions slug={job.slug} interest={job.interest} />
+        {job.interest.hidden ? (
+          <p className="text-sm text-slate-500">
+            Você ocultou esta vaga, então ela não aparece na{" "}
+            <Link href="/vagas" className="font-medium underline">
+              lista
+            </Link>{" "}
+            — mas o link continua valendo, e é aqui que ela volta.
+          </p>
+        ) : null}
       </header>
 
       <section className="flex flex-col gap-4 rounded-lg border border-slate-200 bg-white p-5">

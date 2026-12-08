@@ -38,6 +38,7 @@ const STORED = {
     matched: [{ name: ".NET", importance: "Core" }],
     missing: [{ name: "Kubernetes", importance: "Bonus" }],
   },
+  interest: { tracked: false, trackedAt: null, hidden: false, hiddenAt: null },
 };
 
 function respondWith(body: unknown, init: ResponseInit = { status: 200 }) {
@@ -92,6 +93,25 @@ describe("readJob", () => {
     expect(readJob(STORED)).toEqual(STORED);
   });
 
+  it("reads the reader's own decision", () => {
+    const job = readJob({
+      ...STORED,
+      interest: { tracked: false, trackedAt: null, hidden: true, hiddenAt: "x" },
+    });
+
+    expect(job?.interest).toEqual({
+      tracked: false,
+      trackedAt: null,
+      hidden: true,
+      hiddenAt: "x",
+    });
+  });
+
+  /** As with the score: present but unreadable fails the page. */
+  it("refuses a job whose decision it cannot read", () => {
+    expect(readJob({ ...STORED, interest: { tracked: 1, hidden: 0 } })).toBeNull();
+  });
+
   it("reads a job with nothing but a title and a slug", () => {
     expect(readJob({ slug: "a", title: "A" })).toEqual({
       slug: "a",
@@ -113,6 +133,7 @@ describe("readJob", () => {
       applyUrl: null,
       descriptionMarkdown: null,
       match: null,
+      interest: { tracked: false, trackedAt: null, hidden: false, hiddenAt: null },
     });
   });
 

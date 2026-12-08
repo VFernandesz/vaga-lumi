@@ -1,3 +1,4 @@
+using Vaga.Lumi.Application.Interests;
 using Vaga.Lumi.Domain.Catalog;
 
 namespace Vaga.Lumi.Application.Jobs;
@@ -37,6 +38,17 @@ public sealed record JobListing
     /// zero means "no skills in common" and these jobs mean "not measured".
     /// </remarks>
     public MatchSummary? Match { get; init; }
+
+    /// <summary>
+    /// What this reader has decided about the job: following it, hiding it, or neither.
+    /// </summary>
+    /// <remarks>
+    /// Never null. A job nobody has decided anything about has no row at all, and the projection
+    /// turns that into <see cref="JobInterestState.None"/> rather than a null the three screens
+    /// would each have to handle. The same shape the detail page and the action routes return, so
+    /// the front-end reads one thing.
+    /// </remarks>
+    public required JobInterestState Interest { get; init; }
 }
 
 /// <summary>

@@ -33,7 +33,8 @@ export function JobFilters({ filters }: { filters: Filters }) {
     filters.skill !== null ||
     filters.seniority !== null ||
     filters.hiringModel !== null ||
-    filters.situation !== DEFAULT_FILTERS.situation;
+    filters.situation !== DEFAULT_FILTERS.situation ||
+    filters.includeHidden;
 
   return (
     <form method="get" action="/vagas" className="flex flex-wrap items-end gap-3">
@@ -103,6 +104,20 @@ export function JobFilters({ filters }: { filters: Filters }) {
             </option>
           ))}
         </select>
+      </label>
+
+      {/* A checkbox, so an unchecked box submits nothing at all and the URL stays
+          clean — which is also what makes "ocultas" absent mean "not included"
+          without this form having to write the default into every link. */}
+      <label className="flex items-center gap-2 py-1.5 text-xs font-medium text-slate-500">
+        <input
+          type="checkbox"
+          name="ocultas"
+          value="1"
+          defaultChecked={filters.includeHidden}
+          className="size-4 rounded border-slate-300 text-slate-900 focus:ring-slate-500"
+        />
+        Incluir ocultas
       </label>
 
       <button

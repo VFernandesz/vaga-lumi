@@ -48,6 +48,18 @@ public sealed record JobListRequest
     /// </summary>
     [FromQuery(Name = "status")]
     public string? Status { get; init; }
+
+    /// <summary>
+    /// <c>true</c> to include the jobs this reader hid. Absent or <c>false</c> leaves them out.
+    /// </summary>
+    /// <remarks>
+    /// A word rather than a <c>bool?</c>, for the reason this record's remarks give. A bool here
+    /// would make <c>?includeHidden=yes</c> a framework binding failure — a 400 without a field
+    /// name, shaped unlike every other refusal from this endpoint — and <c>?includeHidden=0</c> a
+    /// silent false that happens to be right for the wrong reason.
+    /// </remarks>
+    [FromQuery(Name = "includeHidden")]
+    public string? IncludeHidden { get; init; }
 }
 
 /// <summary>One page of the list, as the wire sees it.</summary>
@@ -70,7 +82,8 @@ public sealed record JobSummaryResponse(
     IReadOnlyList<string> HiringModels,
     string Status,
     DateTimeOffset? PublishedAt,
-    JobMatchResponse? Match);
+    JobMatchResponse? Match,
+    JobInterestResponse Interest);
 
 /// <summary>
 /// The score and its reason.
@@ -96,6 +109,9 @@ internal static class JobWire
 {
     /// <summary>The word that clears the status filter rather than setting it.</summary>
     public const string EveryStatus = "all";
+
+    /// <summary>The two words a flag accepts, as this API spells them.</summary>
+    public static readonly string[] FlagWords = ["true", "false"];
 
     public static bool TryReadSeniority(string? value, out JobSeniority seniority) =>
         TryRead(value, out seniority);
@@ -139,6 +155,10 @@ internal static class JobWire
         public static readonly string[] All = Enum.GetNames<T>();
     }
 
+    /// <summary>Whether a flag's word is one of the two this API accepts.</summary>
+    public static bool IsFlagWord(string? value) =>
+        Array.Exists(FlagWords, word => string.Equals(word, value, StringComparison.OrdinalIgnoreCase));
+
     /// <summary>
     /// Whether the status word is one this API accepts, <see cref="EveryStatus"/> included.
     /// </summary>
@@ -167,7 +187,21 @@ internal static class JobWire
             Seniority = ReadSeniority(request.Level),
             HiringModel = ReadHiringModel(request.Contract),
             Status = ReadStatus(request.Status),
+            IncludeHidden = ReadFlag(request.IncludeHidden),
         };
+    }
+
+    /// <summary>A flag's word, absent meaning false.</summary>
+    private static bool ReadFlag(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return false;
+        }
+
+        return IsFlagWord(value)
+            ? bool.Parse(value)
+            : throw new InvalidOperationException($"'{value}' is not true or false.");
     }
 
     private static SkillKey? ReadSkill(string? value)
@@ -257,10 +291,26 @@ public sealed record JobDetailResponse(
     string? SourceUrl,
     string? ApplyUrl,
     string? DescriptionMarkdown,
-    JobMatchDetailResponse? Match);
+    JobMatchDetailResponse? Match,
+    JobInterestResponse Interest);
 
 /// <summary>A skill the job asks for, and how much it said it mattered.</summary>
 public sealed record JobSkillResponse(string Name, string Importance);
+
+/// <summary>
+/// What this reader has decided about a job.
+/// </summary>
+/// <remarks>
+/// The same shape in three places — each card, the job page, and the answer to each of the four
+/// action routes — so a screen that has just hidden a job can replace what it was showing with what
+/// it got back, rather than reconstructing it. Never null and never absent: a job nobody has
+/// decided anything about is two falses, which is also what an undone decision leaves behind.
+/// </remarks>
+public sealed record JobInterestResponse(
+    bool Tracked,
+    DateTimeOffset? TrackedAt,
+    bool Hidden,
+    DateTimeOffset? HiddenAt);
 
 /// <summary>
 /// The score with every part that produced it.

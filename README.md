@@ -67,7 +67,8 @@ funcionalidades acima, não. O [`docs/PLAN.md`](docs/PLAN.md) acompanha as seis 
 | Cálculo da nota de compatibilidade, versionado e testado | pronto |
 | Tela de vagas ordenada pela nota, com filtros na URL | pronto |
 | Página da vaga com o anúncio sanitizado e o motivo da nota | pronto |
-| Acompanhar e ocultar uma vaga, com *outbox* para a Rebase | a fazer |
+| Acompanhar e ocultar uma vaga, com a decisão guardada por usuário | pronto |
+| *Outbox* que leva essa decisão para a Rebase | a fazer |
 
 As fases 0, 1 e 2 estão completas: dá para entrar, guardar o token, e o catálogo de vagas se
 atualiza sozinho duas vezes ao dia, isolado por usuário. A Fase 3 está em andamento — o perfil de
@@ -76,7 +77,10 @@ skills com pesos já existe, grafias diferentes da mesma skill contam como uma (
 quando o catálogo ou o perfil muda. A lista de vagas já mostra isso em tela, ordenada pela nota e
 com os filtros na URL — a busca pode ser salva nos favoritos ou compartilhada —, e a página de cada
 vaga abre o anúncio com a conta da nota à vista: cobertura das skills, ajuste por nível, ajuste por
-contrato. Falta acompanhar e ocultar uma vaga, o pipeline e o currículo adaptado.
+contrato. Dá para seguir uma vaga e ocultar as que não interessam: ocultar tira a vaga da lista, não
+do catálogo — a URL dela continua valendo e é lá que ela volta —, e a decisão é sua, invisível para
+qualquer outra conta da instância. Falta levar essa decisão para a Rebase, o pipeline e o currículo
+adaptado.
 
 ## Como é construído
 

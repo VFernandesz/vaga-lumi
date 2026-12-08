@@ -6,6 +6,7 @@
  */
 
 import { apiBaseUrl } from "@/lib/api";
+import { readInterest, type JobInterest } from "@/lib/interest";
 
 const TIMEOUT_MS = 4_000;
 
@@ -62,6 +63,8 @@ export type JobDetail = {
   /** Sanitised on the server. Rendered as Markdown, never as HTML. */
   descriptionMarkdown: string | null;
   match: JobMatchDetail | null;
+  /** Never null: a job nobody decided anything about is two falses. */
+  interest: JobInterest;
 };
 
 /**
@@ -167,6 +170,12 @@ export function readJob(body: unknown): JobDetail | null {
     return null;
   }
 
+  const interest = readInterest(row.interest);
+
+  if (interest === "unreadable") {
+    return null;
+  }
+
   return {
     slug: row.slug,
     title: row.title,
@@ -187,6 +196,7 @@ export function readJob(body: unknown): JobDetail | null {
     applyUrl: safeUrl(row.applyUrl),
     descriptionMarkdown: text(row.descriptionMarkdown),
     match,
+    interest,
   };
 }
 

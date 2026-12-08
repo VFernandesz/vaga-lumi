@@ -1,0 +1,222 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { CSRF_HEADER } from "@/lib/antiforgery";
+import {
+  NO_INTEREST,
+  interestCall,
+  readInterest,
+  sendInterest,
+  toggleOf,
+  type InterestAction,
+  type JobInterest,
+} from "@/lib/interest";
+
+const TRACKED: JobInterest = {
+  tracked: true,
+  trackedAt: "2026-12-08T12:00:00+00:00",
+  hidden: false,
+  hiddenAt: null,
+};
+
+const HIDDEN: JobInterest = {
+  tracked: false,
+  trackedAt: null,
+  hidden: true,
+  hiddenAt: "2026-12-08T12:00:00+00:00",
+};
+
+/**
+ * A fetch that answers the antiforgery route first and the decision second,
+ * which is the order `sendInterest` calls them in.
+ */
+function fetchWith(body: unknown, init: ResponseInit = { status: 200 }) {
+  return vi.fn(async (url: string) =>
+    url === "/api/auth/antiforgery"
+      ? new Response(JSON.stringify({ token: "a-real-token" }), { status: 200 })
+      : new Response(body === undefined ? null : JSON.stringify(body), init),
+  );
+}
+
+function send(action: InterestAction, body: unknown, init?: ResponseInit) {
+  const fetchImpl = fetchWith(body, init);
+
+  return {
+    fetchImpl,
+    result: sendInterest("backend-dev", action, fetchImpl as unknown as typeof fetch),
+  };
+}
+
+describe("interestCall", () => {
+  /**
+   * The mapping that matters most here: a wrong method would turn "seguir" into
+   * "deixar de seguir", and the button would look like it had worked.
+   */
+  it.each([
+    ["track", "PUT", "/api/jobs/backend-dev/tracking"],
+    ["untrack", "DELETE", "/api/jobs/backend-dev/tracking"],
+    ["hide", "PUT", "/api/jobs/backend-dev/hidden"],
+    ["unhide", "DELETE", "/api/jobs/backend-dev/hidden"],
+  ] as const)("sends %s as %s %s", (action, method, path) => {
+    expect(interestCall("backend-dev", action)).toEqual({ method, path });
+  });
+
+  /**
+   * The slug comes from the API rather than from a reader, and it still reaches
+   * a URL: a path that trusted it would be one `../` away from another route.
+   */
+  it("encodes the slug", () => {
+    expect(interestCall("../auth/logout", "hide").path).toBe(
+      "/api/jobs/..%2Fauth%2Flogout/hidden",
+    );
+  });
+});
+
+describe("toggleOf", () => {
+  it.each([
+    [NO_INTEREST, "tracked", "track"],
+    [TRACKED, "tracked", "untrack"],
+    [NO_INTEREST, "hidden", "hide"],
+    [HIDDEN, "hidden", "unhide"],
+  ] as const)("undoes what is already true", (interest, what, action) => {
+    expect(toggleOf(interest, what)).toBe(action);
+  });
+
+  /** The two decisions are independent: following does not decide hiding. */
+  it("reads each flag on its own", () => {
+    expect(toggleOf(TRACKED, "hidden")).toBe("hide");
+    expect(toggleOf(HIDDEN, "tracked")).toBe("track");
+  });
+});
+
+describe("readInterest", () => {
+  it("reads a decision", () => {
+    expect(
+      readInterest({
+        tracked: true,
+        trackedAt: "2026-12-08T12:00:00+00:00",
+        hidden: false,
+        hiddenAt: null,
+      }),
+    ).toEqual({
+      tracked: true,
+      trackedAt: "2026-12-08T12:00:00+00:00",
+      hidden: false,
+      hiddenAt: null,
+    });
+  });
+
+  it.each([undefined, null])("reads %s as no decision at all", (value) => {
+    expect(readInterest(value)).toEqual(NO_INTEREST);
+  });
+
+  /**
+   * Present but malformed fails rather than becoming "no decision": a button
+   * offering to follow a job the reader already follows is a wrong answer.
+   */
+  it.each([
+    ["a string", "tracked"],
+    ["a number", 1],
+    ["a flag of the wrong type", { tracked: "yes", hidden: false }],
+    ["a missing flag", { tracked: true }],
+  ])("refuses %s", (_name, value) => {
+    expect(readInterest(value)).toBe("unreadable");
+  });
+
+  /** A timestamp is shown, never computed with, so an empty one is just absent. */
+  it("reads an empty timestamp as none", () => {
+    expect(readInterest({ tracked: true, trackedAt: "", hidden: false, hiddenAt: 7 })).toEqual({
+      tracked: true,
+      trackedAt: null,
+      hidden: false,
+      hiddenAt: null,
+    });
+  });
+});
+
+describe("sendInterest", () => {
+  it("answers with the state the API recorded", async () => {
+    const { result } = send("hide", HIDDEN);
+
+    expect(await result).toEqual({ kind: "done", interest: HIDDEN });
+  });
+
+  it("sends the method, the path and the antiforgery header", async () => {
+    const { fetchImpl, result } = send("untrack", NO_INTEREST);
+
+    await result;
+
+    const [url, init] = fetchImpl.mock.calls[1] as unknown as [string, RequestInit];
+
+    expect(url).toBe("/api/jobs/backend-dev/tracking");
+    expect(init.method).toBe("DELETE");
+    expect((init.headers as Record<string, string>)[CSRF_HEADER]).toBe("a-real-token");
+    expect(init.cache).toBe("no-store");
+  });
+
+  /** No body at all: the state is the method and the URL. */
+  it("sends nothing to send wrongly", async () => {
+    const { fetchImpl, result } = send("hide", HIDDEN);
+
+    await result;
+
+    const [, init] = fetchImpl.mock.calls[1] as unknown as [string, RequestInit];
+
+    expect(init.body).toBeUndefined();
+  });
+
+  /**
+   * Its own answer, because trying again cannot work: a sync round can drop a
+   * job between the page being drawn and the button being pressed.
+   */
+  it("reports a job the catalogue no longer has", async () => {
+    const { result } = send("hide", { error: "gone" }, { status: 404 });
+
+    expect(await result).toEqual({ kind: "failed", reason: "missing" });
+  });
+
+  it.each([400, 401, 500, 503])("reports %i as a failure to retry", async (status) => {
+    const { result } = send("hide", {}, { status });
+
+    expect(await result).toEqual({ kind: "failed", reason: "failed" });
+  });
+
+  it("fails without sending anything when no antiforgery token is issued", async () => {
+    const fetchImpl = vi.fn(async () => new Response("{}", { status: 500 }));
+
+    expect(await sendInterest("backend-dev", "hide", fetchImpl as unknown as typeof fetch))
+      .toEqual({ kind: "failed", reason: "failed" });
+
+    // One call, to the token route. The decision was never sent.
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails when the network does", async () => {
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (url === "/api/auth/antiforgery") {
+        return new Response(JSON.stringify({ token: "a-real-token" }), { status: 200 });
+      }
+
+      throw new TypeError("offline");
+    });
+
+    expect(await sendInterest("backend-dev", "hide", fetchImpl as unknown as typeof fetch))
+      .toEqual({ kind: "failed", reason: "failed" });
+  });
+
+  it("fails on a body that is not the state it asked for", async () => {
+    const { result } = send("hide", { tracked: "yes" });
+
+    expect(await result).toEqual({ kind: "failed", reason: "failed" });
+  });
+
+  it("fails on a body that is not JSON", async () => {
+    const fetchImpl = vi.fn(async (url: string) =>
+      url === "/api/auth/antiforgery"
+        ? new Response(JSON.stringify({ token: "a-real-token" }), { status: 200 })
+        : new Response("not json", { status: 200 }),
+    );
+
+    expect(await sendInterest("backend-dev", "hide", fetchImpl as unknown as typeof fetch))
+      .toEqual({ kind: "failed", reason: "failed" });
+  });
+});

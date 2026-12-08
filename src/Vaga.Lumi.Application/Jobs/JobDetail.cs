@@ -1,3 +1,4 @@
+using Vaga.Lumi.Application.Interests;
 using Vaga.Lumi.Domain.Catalog;
 using Vaga.Lumi.Domain.Matching;
 
@@ -64,6 +65,9 @@ public sealed record JobDetail
 
     /// <summary>The score, or <see langword="null"/> for a job nobody has scored yet.</summary>
     public MatchDetail? Match { get; init; }
+
+    /// <inheritdoc cref="JobListing.Interest"/>
+    public required JobInterestState Interest { get; init; }
 }
 
 /// <summary>One of a job's skill tags, with how much the job said it mattered.</summary>

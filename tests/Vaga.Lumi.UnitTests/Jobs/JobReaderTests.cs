@@ -1,4 +1,5 @@
 using Vaga.Lumi.Application.Abstractions;
+using Vaga.Lumi.Application.Interests;
 using Vaga.Lumi.Application.Jobs;
 
 namespace Vaga.Lumi.UnitTests.Jobs;
@@ -19,6 +20,7 @@ public sealed class JobReaderTests
         Slug = "backend-dev",
         Title = "Backend Developer",
         DescriptionMarkdown = "Somebody else's Markdown.",
+        Interest = JobInterestState.None("backend-dev"),
     };
 
     [Fact]

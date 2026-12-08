@@ -1,0 +1,178 @@
+/**
+ * Following and hiding a job.
+ *
+ * Four actions, two pairs, each pair an action and its undo. The API models them
+ * as `PUT` and `DELETE` on a sub-resource of the job, which is why nothing here
+ * sends a body: the state is the method and the URL, so there is nothing a
+ * client can get half right and nothing to retry wrongly.
+ *
+ * The reading half is pure and tested on its own; the writing half is the one
+ * call a screen makes, with the antiforgery token the API's filter requires.
+ */
+
+import { CSRF_HEADER, fetchAntiforgeryToken } from "@/lib/antiforgery";
+
+/** What this reader has decided about a job. The same shape the API sends. */
+export type JobInterest = {
+  tracked: boolean;
+  trackedAt: string | null;
+  hidden: boolean;
+  hiddenAt: string | null;
+};
+
+/** A job nobody has decided anything about, which is also an undone decision. */
+export const NO_INTEREST: JobInterest = {
+  tracked: false,
+  trackedAt: null,
+  hidden: false,
+  hiddenAt: null,
+};
+
+/**
+ * The four actions, named as the screen talks about them.
+ *
+ * `track`/`untrack` and `hide`/`unhide`. Nothing here is a one-way door: hiding
+ * a job has to be reversible or the list becomes a place where things disappear.
+ */
+export type InterestAction = "track" | "untrack" | "hide" | "unhide";
+
+type Call = { method: "PUT" | "DELETE"; path: string };
+
+const CALLS: Record<InterestAction, Pick<Call, "method"> & { resource: string }> = {
+  track: { method: "PUT", resource: "tracking" },
+  untrack: { method: "DELETE", resource: "tracking" },
+  hide: { method: "PUT", resource: "hidden" },
+  unhide: { method: "DELETE", resource: "hidden" },
+};
+
+/**
+ * The request one action becomes.
+ *
+ * Pure, so the mapping is tested without a network: a wrong method here would
+ * turn "seguir" into "deixar de seguir", which is the kind of mistake a button
+ * that looks like it worked would hide.
+ *
+ * The slug is encoded. It comes from the API rather than from a reader, but it
+ * reaches a URL, and a path that trusted it would be one `../` away from being a
+ * call to another route.
+ */
+export function interestCall(slug: string, action: InterestAction): Call {
+  const { method, resource } = CALLS[action];
+
+  return { method, path: `/api/jobs/${encodeURIComponent(slug)}/${resource}` };
+}
+
+/** The action that undoes what is currently true, for a button that toggles. */
+export function toggleOf(interest: JobInterest, what: "tracked" | "hidden"): InterestAction {
+  if (what === "tracked") {
+    return interest.tracked ? "untrack" : "track";
+  }
+
+  return interest.hidden ? "unhide" : "hide";
+}
+
+/**
+ * Validated field by field rather than cast, like every response this app reads.
+ *
+ * The same three answers `readMatch` gives, for the same reasons. Absent is "no
+ * decision", which is what an older server or a trimmed response means and what
+ * an undone decision looks like anyway. Present but malformed is `"unreadable"`
+ * and fails the whole page: a button offering to follow a job the reader already
+ * follows is a wrong answer, not a missing one.
+ */
+export function readInterest(value: unknown): JobInterest | "unreadable" {
+  if (value === undefined || value === null) {
+    return NO_INTEREST;
+  }
+
+  if (typeof value !== "object") {
+    return "unreadable";
+  }
+
+  const row = value as Record<string, unknown>;
+
+  if (typeof row.tracked !== "boolean" || typeof row.hidden !== "boolean") {
+    return "unreadable";
+  }
+
+  return {
+    tracked: row.tracked,
+    trackedAt: text(row.trackedAt),
+    hidden: row.hidden,
+    hiddenAt: text(row.hiddenAt),
+  };
+}
+
+/**
+ * Why a decision did not take effect, as the screen says it.
+ *
+ * `"missing"` is its own answer: the catalogue no longer has this job, which a
+ * sync round can cause between the page being drawn and a button being pressed.
+ * Telling the reader to try again would be wrong — trying again cannot work.
+ */
+export type InterestFailure = "missing" | "failed";
+
+export type InterestResult =
+  | { kind: "done"; interest: JobInterest }
+  | { kind: "failed"; reason: InterestFailure };
+
+/**
+ * Sends one decision.
+ *
+ * Runs in the browser, through the app's own `/api` proxy, so the session cookie
+ * is attached by the browser and nothing here handles a token beyond the
+ * antiforgery one — which is public by design and useless without the cookie.
+ *
+ * The API answers with the resulting state, which is what the caller shows:
+ * asking again would be a second round trip for something already in hand, and
+ * would be answerable differently if the two requests raced.
+ */
+export async function sendInterest(
+  slug: string,
+  action: InterestAction,
+  fetchImpl: typeof fetch = fetch,
+): Promise<InterestResult> {
+  const token = await fetchAntiforgeryToken(fetchImpl);
+
+  if (token === null) {
+    return { kind: "failed", reason: "failed" };
+  }
+
+  const { method, path } = interestCall(slug, action);
+
+  let response: Response;
+
+  try {
+    response = await fetchImpl(path, {
+      method,
+      headers: { [CSRF_HEADER]: token },
+      cache: "no-store",
+    });
+  } catch {
+    return { kind: "failed", reason: "failed" };
+  }
+
+  if (response.status === 404) {
+    return { kind: "failed", reason: "missing" };
+  }
+
+  if (!response.ok) {
+    return { kind: "failed", reason: "failed" };
+  }
+
+  let interest: JobInterest | "unreadable";
+
+  try {
+    interest = readInterest(await response.json());
+  } catch {
+    return { kind: "failed", reason: "failed" };
+  }
+
+  return interest === "unreadable"
+    ? { kind: "failed", reason: "failed" }
+    : { kind: "done", interest };
+}
+
+function text(value: unknown): string | null {
+  return typeof value === "string" && value !== "" ? value : null;
+}
