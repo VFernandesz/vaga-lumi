@@ -61,10 +61,17 @@ funcionalidades acima, não. O [`docs/PLAN.md`](docs/PLAN.md) acompanha as seis 
 | Testes de integração contra um servidor falso: 401, 429, 5xx | pronto |
 | Sanitização do Markdown do anúncio no servidor | pronto |
 
+| Fase 3 — compatibilidade e lista de vagas | |
+| --- | --- |
+| Perfil com skills e pesos, com sinônimos normalizados | pronto |
+| Cálculo da nota de compatibilidade, versionado e testado | a fazer |
+| Tela de vagas com filtros na URL, acompanhar e ocultar | a fazer |
+
 As fases 0, 1 e 2 estão completas: dá para entrar, guardar o token, e o catálogo de vagas se
-atualiza sozinho duas vezes ao dia, isolado por usuário. O que ainda não existe é o que torna esse
-catálogo útil — nota de compatibilidade, tela de vagas, pipeline e currículo adaptado. A Fase 3
-começa pelo perfil de skills e pelo cálculo da nota.
+atualiza sozinho duas vezes ao dia, isolado por usuário. A Fase 3 está em andamento — o perfil de
+skills com pesos já existe, e grafias diferentes da mesma skill contam como uma (`.NET Core` e
+`dotnet` são a mesma coisa). Falta o que torna o catálogo útil: a nota de compatibilidade, a tela
+de vagas, o pipeline e o currículo adaptado.
 
 ## Como é construído
 

@@ -60,10 +60,17 @@ the features listed above are not. [`docs/PLAN.md`](docs/PLAN.md) tracks the six
 | Integration tests against a stub server: 401, 429, 5xx | done |
 | Server-side sanitisation of the advert Markdown | done |
 
+| Phase 3 — matching and the job list | |
+| --- | --- |
+| Profile with weighted skills and normalised synonyms | done |
+| The match score, versioned and tested | to do |
+| Job list with filters in the URL, follow and hide | to do |
+
 Phases 0, 1 and 2 are complete: you can sign in, store the token, and the job catalogue keeps
-itself current twice a day, scoped per user. What does not exist yet is what makes that catalogue
-useful — the match score, the job list, the pipeline and the tailored resume. Phase 3 starts with
-the skills profile and the score.
+itself current twice a day, scoped per user. Phase 3 is under way — the profile with weighted
+skills exists, and different spellings of one skill count as one (`.NET Core` and `dotnet` are the
+same thing). What is still missing is what makes the catalogue useful: the match score, the job
+list, the pipeline and the tailored resume.
 
 ## How it is built
 

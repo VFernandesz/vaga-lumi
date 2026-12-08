@@ -8,6 +8,7 @@ using Vaga.Lumi.Api.Auditing;
 using Vaga.Lumi.Api.Authentication;
 using Vaga.Lumi.Api.Contracts;
 using Vaga.Lumi.Api.Credentials;
+using Vaga.Lumi.Api.Profiles;
 using Vaga.Lumi.Application.Abstractions;
 using Vaga.Lumi.Infrastructure;
 using Vaga.Lumi.Infrastructure.Observability;
@@ -37,6 +38,7 @@ builder.Services.AddScoped<IRequestOrigin, HttpContextRequestOrigin>();
 // trade; it also means a validator nobody registered fails to resolve loudly at the endpoint
 // instead of silently not running.
 builder.Services.AddScoped<IValidator<SaveRebaseTokenRequest>, SaveRebaseTokenRequestValidator>();
+builder.Services.AddScoped<IValidator<SaveProfileRequest>, SaveProfileRequestValidator>();
 
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddVagaLumiAuthentication(builder.Configuration);
@@ -146,5 +148,6 @@ app.MapHealthChecks("/health/ready", new HealthCheckOptions
 
 app.MapAuthEndpoints();
 app.MapCredentialEndpoints();
+app.MapProfileEndpoints();
 
 app.Run();

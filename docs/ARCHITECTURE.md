@@ -68,12 +68,12 @@ closes a project cycle. The tests cover what MSBuild cannot see, such as `Api �
 | `Vaga.Lumi.Domain` | `User`, `UserSession`, `ProviderCredential`, `ProviderToken`, `AuditLog`, `Job`, `SyncRun`, `CatalogJob`, `Profile`, `ProfileSkill`, `SkillKey`, `SkillVocabulary`, `IUserOwned` | `JobMatch`, `Application`, scoring rules |
 | `Vaga.Lumi.Application` | the ports (`ICurrentUser`, `IRebaseCatalog`, `ICatalogSource`, `ISyncLock`, `ICatalogSyncTargets`, `IMarkdownSanitizer`, `IProfileStore`, …), the `CatalogSynchronizer` use case and `SyncSchedule` | more use cases, DTOs, FluentValidation validators |
 | `Vaga.Lumi.Infrastructure` | `AppDbContext` with `UserId` scoping, six migrations, the masking log set-up, the Rebase clients with Polly and the shared call budget, the catalogue and profile stores, the scheduled sync and its advisory lock, the advert sanitiser | `IFileStorage`, `IChatClient` adapters |
-| `Vaga.Lumi.Api` | GitHub OAuth with a server-side session, antiforgery, `/me/credentials/rebase`, health probes, `ProblemDetails`, forwarded headers, OpenAPI | `/jobs`, `/applications`, `/profile`, rate limiting |
+| `Vaga.Lumi.Api` | GitHub OAuth with a server-side session, antiforgery, `/me/credentials/rebase`, `/me/profile`, health probes, `ProblemDetails`, forwarded headers, OpenAPI | `/jobs`, `/applications`, rate limiting |
 | `Vaga.Lumi.Worker` | host that composes the infrastructure and the twice-daily catalogue sync | match recalculation, PDF generation |
 | `tests/…UnitTests` | domain entities, `ProviderToken`, the catalogue query and result types, the sync schedule, the skill vocabulary and the profile | scoring, pipeline rules |
 | `tests/…IntegrationTests` | health probes, auth, user scoping and BOLA against PostgreSQL via Testcontainers, the Rebase clients and whole sync rounds against WireMock | grows with the endpoints |
 | `tests/…ArchitectureTests` | 6 layer rules | grows with the layers |
-| `web/` | App Router shell, server-side health call, CSP nonce | job list, filters, kanban, profile, shadcn/ui |
+| `web/` | App Router shell, server-side health call, CSP nonce, the settings and profile screens | job list, filters, kanban, shadcn/ui |
 
 ## Runtime topology
 
@@ -312,10 +312,9 @@ the marker, a destructuring policy refuses whole objects of sensitive types, and
 
 Nothing below exists in the repository today:
 
-- any screen beyond the status page and settings: the job list, filters, the kanban and the profile
+- any screen beyond the status page, settings and the profile: the job list, filters and the kanban
 - the outbox that mirrors "follow" and "hide" back to the provider
 - any endpoint that serves a job, so the advert sanitiser has nothing calling it yet
-- `/me/profile`, so the profile store has nothing calling it either
 - the scoring algorithm, which is what will canonicalise a job's skills to compare them
 - resume generation and QuestPDF
 
@@ -459,12 +458,20 @@ and nothing makes Java and JavaScript the same skill. Tests assert those separat
 | A claimed skill | `ProfileSkill` | canonical key, display name, weight 1–5, optional years |
 | The aggregate | `Profile` | one row per user, `IUserOwned`, replaced whole |
 | Persistence | `ProfileStore` | skills in one `jsonb` column; a no-op save does not touch the row |
+| HTTP | `GET`/`PUT /me/profile` | the whole profile both ways; `PUT` answers with what was stored |
+| Screen | `/perfil` | one form, saved in one request; the response replaces what it shows |
 
 `Profile.Replace` takes the whole profile and returns whether anything changed. The store writes only
 when it did, which keeps `UpdatedAt` meaning "when the profile last changed" rather than "when it was
 last submitted" — and in the next phase item, the same flag decides whether every score needs
 recomputing. Two skills that normalise to one key are refused rather than merged, because merging
 would have to pick one of the two weights.
+
+`GET` answers 200 with an empty profile for somebody who has never saved one, rather than 404: both
+mean "nothing filled in yet", and two shapes for one meaning is a second branch in every screen.
+`PUT` answers with the stored profile rather than 204, because the server canonicalises what it was
+sent — the response is where the caller learns that `postgres` is now `PostgreSQL`, and the screen
+replaces what it shows with it.
 
 Reasons and alternatives are in [adr/0014](adr/0014-the-profile-and-skill-normalisation.md).
 
