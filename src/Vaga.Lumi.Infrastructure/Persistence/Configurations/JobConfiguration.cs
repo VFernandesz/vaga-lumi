@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Vaga.Lumi.Domain.Catalog;
+using Vaga.Lumi.Domain.Skills;
 
 namespace Vaga.Lumi.Infrastructure.Persistence.Configurations;
 
@@ -76,25 +78,42 @@ internal sealed class JobConfiguration : IEntityTypeConfiguration<Job>
     }
 
     /// <summary>
-    /// Maps the four tag collections.
+    /// Maps the tag collections and the canonical keys derived from them.
     /// </summary>
     /// <remarks>
     /// <para>
     /// PostgreSQL arrays rather than <c>jsonb</c>, which is a considered departure from
     /// <c>docs/PLAN.md</c>. The question these columns exist to answer is "which jobs carry skill
     /// X", and for that an array with a GIN index is the better instrument: the provider maps
-    /// <c>Skills.Contains(x)</c> straight onto the <c>@&gt;</c> operator, the index is the default
+    /// <c>Contains(x)</c> straight onto the <c>@&gt;</c> operator, the index is the default
     /// <c>array_ops</c>, and the column holds a list of short strings — which is what an array is
     /// for and what <c>jsonb</c> would only wrap in a document model nothing here needs.
     /// </para>
     /// <para>
-    /// The GIN index is on <see cref="Job.Skills"/> alone. The other three lists are read as part of
-    /// a job that has already been found, never searched across, and an index nobody queries is
-    /// write cost with no reader.
+    /// The GIN index is on <see cref="Job.SkillKeys"/>, and used to be on
+    /// <see cref="Job.Skills"/>. That index was answering the right question against the wrong
+    /// column: a filter arrives holding a canonical <c>SkillKey</c>, and the raw tags hold whatever
+    /// the advertiser typed, so <c>?skill=dotnet</c> would scan the index and miss <c>.NET Core</c>.
+    /// The three tag lists are kept — they are what the score reads importance from, and the
+    /// provider's own words are worth keeping — but they are read as part of a job already found
+    /// and never searched across, and an index nobody can query correctly is write cost with no
+    /// reader.
+    /// </para>
+    /// <para>
+    /// The keys are stored as their canonical strings through an element converter rather than as a
+    /// nested object, the same choice the profile's skills make: a <c>SkillKey</c> is a value with
+    /// one field, and <c>FromCanonical</c> exists so a stored key comes back as itself without
+    /// being folded again.
     /// </para>
     /// </remarks>
     private static void ConfigureTags(EntityTypeBuilder<Job> builder)
     {
+        builder.PrimitiveCollection(job => job.SkillKeys)
+            .ElementType(element => element
+                .HasConversion<SkillKeyConverter>()
+                .HasMaxLength(SkillKey.MaxLength))
+            .IsRequired();
+
         builder.PrimitiveCollection(job => job.Skills)
             .ElementType(element => element.HasMaxLength(Job.SkillMaxLength))
             .IsRequired();
@@ -112,7 +131,23 @@ internal sealed class JobConfiguration : IEntityTypeConfiguration<Job>
             .ElementType(element => element.HasConversion<string>().HasMaxLength(32))
             .IsRequired();
 
-        builder.HasIndex(job => job.Skills)
+        builder.HasIndex(job => job.SkillKeys)
             .HasMethod("gin");
+    }
+}
+
+/// <summary>
+/// Stores a <see cref="SkillKey"/> as its canonical string.
+/// </summary>
+/// <remarks>
+/// A named converter type rather than the inline lambda pair used elsewhere, because an element
+/// converter inside a primitive collection has to be given as a type: EF Core builds it per element
+/// and has nowhere to keep a closure.
+/// </remarks>
+internal sealed class SkillKeyConverter : ValueConverter<SkillKey, string>
+{
+    public SkillKeyConverter()
+        : base(key => key.Value, value => SkillKey.FromCanonical(value))
+    {
     }
 }
