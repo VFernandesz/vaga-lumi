@@ -142,9 +142,11 @@ public sealed class JobDetailStoreTests : IAsyncLifetime
         var id = await SeedJobAsync("backend-dev");
         await ScoreAsync(reader, id, 73);
 
-        var match = (await FindAsync(reader, "backend-dev"))?.Match;
+        // IsType rather than NotNull: it hands back a non-null value, so what follows
+        // dereferences something that cannot be null rather than something an analyser has to
+        // take an assertion's word for.
+        var match = Assert.IsType<MatchDetail>((await FindAsync(reader, "backend-dev"))?.Match);
 
-        Assert.NotNull(match);
         Assert.Equal(73, match.Value);
         Assert.Equal(70, match.SkillsScore);
         Assert.Equal(10, match.SeniorityAdjustment);
