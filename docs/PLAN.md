@@ -315,7 +315,7 @@ Seis fases em sequência; cada uma termina com algo demonstrável e com os contr
 
 **Fase 3 — Compatibilidade e lista de vagas** (pronta quando vejo todas as vagas ordenadas por nota, com motivo)
 
-- [ ] Perfil com skills e pesos; normalização de sinônimos
+- [x] Perfil com skills e pesos; normalização de sinônimos
 - [ ] Cálculo de `JobMatch` versionado e testado
 - [ ] Tela de vagas com filtros na URL, acompanhar e ocultar (com *outbox* para a Rebase)
 

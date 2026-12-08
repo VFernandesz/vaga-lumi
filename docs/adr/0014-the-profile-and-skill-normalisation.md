@@ -124,8 +124,15 @@ weight adjustment would dilute a trail whose value is that everything in it matt
   comparing a raw spelling with a canonical one fail to compile.
 - The table will need entries as the catalogue grows. That is visible work with a test to add beside
   it, which is the intended trade against a clever rule nobody can predict.
-- The profile has no API and no screen yet; both arrive in the next two tasks of this item. A test
-  resolves the store from the real container so a broken registration cannot hide until then.
+- The profile is reachable at `GET`/`PUT /me/profile` and editable at `/perfil`. `GET` answers 200
+  with an empty profile rather than 404 for somebody who has never saved one, since both mean
+  "nothing filled in yet" and two shapes for one meaning is a second branch in every screen. `PUT`
+  answers with the stored profile rather than 204, because the server canonicalises what it was
+  sent: the response is where the caller learns that `postgres` is now `PostgreSQL`.
+- The validator mirrors every rule the domain enforces by throwing. That duplication is deliberate —
+  throwing is right for an invariant and wrong as an HTTP response, where an unhandled
+  `ArgumentException` is a 500 naming no field — and the constants come from the domain types so the
+  two cannot drift.
 - Renaming a canonical key becomes a data migration, since keys are stored. The keys are chosen to be
   readable in a URL (`?skill=dotnet`) because the plan puts them in one.
 

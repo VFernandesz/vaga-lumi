@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Vaga.Lumi.Domain.Catalog;
 
 namespace Vaga.Lumi.Domain.Skills;
@@ -53,13 +54,49 @@ public sealed record SkillKey
                 nameof(name));
         }
 
+        return TryFrom(name, out var key)
+            ? key
+            : throw new ArgumentException(
+                "A skill must contain at least one character that is not an accent mark.",
+                nameof(name));
+    }
+
+    /// <summary>
+    /// Reads a skill without throwing.
+    /// </summary>
+    /// <remarks>
+    /// For input that is somebody else's to judge. A validator needs to turn an unusable name into a
+    /// 400 naming the field, which it cannot do by catching the exception <see cref="From"/> throws
+    /// for a domain invariant — and it needs a key for the names that are fine, in order to spot two
+    /// spellings of one skill in the same request.
+    /// </remarks>
+    /// <returns><see langword="true"/> when the name yields a key.</returns>
+    public static bool TryFrom(string? name, [NotNullWhen(true)] out SkillKey? key)
+    {
+        key = null;
+
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return false;
+        }
+
+        var trimmed = name.Trim();
+
+        if (trimmed.Length > MaxLength)
+        {
+            return false;
+        }
+
         var canonical = SkillVocabulary.Canonicalize(trimmed);
 
-        return canonical.Length == 0
-            ? throw new ArgumentException(
-                "A skill must contain at least one character that is not an accent mark.",
-                nameof(name))
-            : new SkillKey(canonical);
+        if (canonical.Length == 0)
+        {
+            return false;
+        }
+
+        key = new SkillKey(canonical);
+
+        return true;
     }
 
     /// <summary>

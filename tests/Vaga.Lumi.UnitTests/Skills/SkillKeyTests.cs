@@ -89,6 +89,23 @@ public sealed class SkillKeyTests
     }
 
     /// <summary>
+    /// The non-throwing route, for input that is somebody else's to judge. A validator needs a 400
+    /// naming the field, which it cannot build by catching an exception.
+    /// </summary>
+    [Fact]
+    public void TryFrom_Reads_AUsableNameAndRefusesTheRest()
+    {
+        Assert.True(SkillKey.TryFrom("  Postgres ", out var key));
+        Assert.Equal("postgresql", key.Value);
+
+        Assert.False(SkillKey.TryFrom(null, out var none));
+        Assert.Null(none);
+        Assert.False(SkillKey.TryFrom("   ", out _));
+        Assert.False(SkillKey.TryFrom("́̃", out _));
+        Assert.False(SkillKey.TryFrom(new string('x', SkillKey.MaxLength + 1), out _));
+    }
+
+    /// <summary>
     /// The persistence route. It trusts the value, and that is the point: a key written last month
     /// must read back as what the database says, not as what today's synonym table would make of it.
     /// </summary>
