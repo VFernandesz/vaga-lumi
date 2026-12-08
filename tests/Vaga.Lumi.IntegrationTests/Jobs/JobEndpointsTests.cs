@@ -543,24 +543,38 @@ public sealed class JobEndpointsTests : IAsyncLifetime
         using var factory = Host(reader);
         using var client = Client(factory);
 
-        foreach (var resource in new[] { "tracking", "hidden" })
+        foreach (var (method, resource) in DecisionRoutes)
         {
-            foreach (var method in new[] { HttpMethod.Put, HttpMethod.Delete })
-            {
-                using var request = new HttpRequestMessage(
-                    method,
-                    new Uri($"/jobs/a/{resource}", UriKind.Relative));
-                using var response = await client.SendAsync(
-                    request,
-                    TestContext.Current.CancellationToken);
-
-                Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-            }
+            Assert.Equal(
+                HttpStatusCode.BadRequest,
+                await StatusOfAsync(client, method, resource));
         }
 
         // And nothing was written by any of them.
         using var context = Context(reader);
         Assert.Empty(await context.JobInterests.ToListAsync(TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>All four, so a test about them cannot cover three and look complete.</summary>
+    private static readonly (HttpMethod Method, string Resource)[] DecisionRoutes =
+    [
+        (HttpMethod.Put, "tracking"),
+        (HttpMethod.Delete, "tracking"),
+        (HttpMethod.Put, "hidden"),
+        (HttpMethod.Delete, "hidden"),
+    ];
+
+    private static async Task<HttpStatusCode> StatusOfAsync(
+        HttpClient client,
+        HttpMethod method,
+        string resource)
+    {
+        using var request = new HttpRequestMessage(
+            method,
+            new Uri($"/jobs/a/{resource}", UriKind.Relative));
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        return response.StatusCode;
     }
 
     [Fact]
@@ -569,12 +583,12 @@ public sealed class JobEndpointsTests : IAsyncLifetime
         using var factory = new VagaLumiApiFactory(VagaLumiApiFactory.UnreachableDatabase);
         using var client = Client(factory);
 
-        using var request = new HttpRequestMessage(
-            HttpMethod.Put,
-            new Uri("/jobs/a/hidden", UriKind.Relative));
-        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        foreach (var (method, resource) in DecisionRoutes)
+        {
+            Assert.Equal(
+                HttpStatusCode.Unauthorized,
+                await StatusOfAsync(client, method, resource));
+        }
     }
 
     /// <summary>
