@@ -134,8 +134,14 @@ function Card({ job }: { job: Job }) {
   return (
     <li className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-white p-4">
       <div className="flex items-start justify-between gap-3">
-        {/* Plain text for now: the job's own page arrives with the sanitised advert. */}
-        <h3 className="text-base font-medium text-slate-900">{job.title}</h3>
+        <h3 className="text-base font-medium">
+          <Link
+            href={`/vagas/${encodeURIComponent(job.slug)}`}
+            className="text-slate-900 underline decoration-slate-300 underline-offset-2 hover:decoration-slate-900"
+          >
+            {job.title}
+          </Link>
+        </h3>
         <Score job={job} />
       </div>
       {facts.length > 0 ? <p className="text-sm text-slate-600">{facts.join(" · ")}</p> : null}

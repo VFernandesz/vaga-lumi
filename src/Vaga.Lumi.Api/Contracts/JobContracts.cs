@@ -227,3 +227,56 @@ internal static class JobWire
             : throw new InvalidOperationException($"'{value}' is not a hiring model.");
     }
 }
+
+/// <summary>
+/// One job in full.
+/// </summary>
+/// <remarks>
+/// <paramref name="DescriptionMarkdown"/> is the only field here that was written by somebody
+/// outside this system. It has been through the sanitiser (<c>docs/adr/0013</c>) and is still
+/// Markdown, never HTML: the screen renders it with <c>react-markdown</c> and
+/// <c>rehype-sanitize</c>, so the one API that could turn a mistake in a sanitiser into script on
+/// our own origin is never reached for.
+/// </remarks>
+public sealed record JobDetailResponse(
+    string Slug,
+    string Title,
+    string? CompanyName,
+    string? CompanySlug,
+    string? Location,
+    string HiringInBrazil,
+    bool IsRemote,
+    string? WorkMode,
+    bool RemoteVerified,
+    string? Seniority,
+    IReadOnlyList<JobSkillResponse> Skills,
+    IReadOnlyList<string> HiringModels,
+    string Status,
+    DateTimeOffset? PublishedAt,
+    DateTimeOffset? ClosedAt,
+    string? SourceUrl,
+    string? ApplyUrl,
+    string? DescriptionMarkdown,
+    JobMatchDetailResponse? Match);
+
+/// <summary>A skill the job asks for, and how much it said it mattered.</summary>
+public sealed record JobSkillResponse(string Name, string Importance);
+
+/// <summary>
+/// The score with every part that produced it.
+/// </summary>
+/// <remarks>
+/// The parts are sent rather than only the total so the page can show the arithmetic. A score
+/// nobody can check is a number people learn to ignore, which is the one outcome that would make
+/// the whole feature pointless.
+/// </remarks>
+public sealed record JobMatchDetailResponse(
+    int Value,
+    int SkillsScore,
+    int SeniorityAdjustment,
+    int HiringModelAdjustment,
+    bool SkillsUnknown,
+    int AlgorithmVersion,
+    DateTimeOffset ComputedAt,
+    IReadOnlyList<JobSkillResponse> Matched,
+    IReadOnlyList<JobSkillResponse> Missing);

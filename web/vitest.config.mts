@@ -12,9 +12,11 @@ export default defineConfig({
     },
   },
   test: {
-    // The only tests so far exercise server-side modules, so there is no need for
-    // a DOM environment and the dependencies one would pull in.
+    // Everything under test runs on the server, so there is no need for a DOM
+    // environment and the dependencies one would pull in. The component test
+    // renders to static markup with `react-dom/server`, which needs no DOM
+    // either -- and renders it the way the server does.
     environment: "node",
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.{ts,tsx}"],
   },
 });

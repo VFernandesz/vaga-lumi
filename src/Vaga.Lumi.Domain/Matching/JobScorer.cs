@@ -97,7 +97,7 @@ public static class JobScorer
     {
         ArgumentNullException.ThrowIfNull(job);
 
-        var required = Requirements(job);
+        var required = RequirementsOf(job);
         var held = Held(profile);
 
         var matched = new List<ScoredSkill>();
@@ -147,6 +147,11 @@ public static class JobScorer
     /// </summary>
     /// <remarks>
     /// <para>
+    /// Public because the job's own page lists these beside the score, and two implementations of
+    /// "the skills this job asks for" would eventually disagree — leaving a reader looking at a
+    /// list of requirements that is not the one the number was computed from.
+    /// </para>
+    /// <para>
     /// The three lists are collected strongest first, and a key already seen is skipped — so a job
     /// listing <c>Postgres</c> among its core skills and <c>PostgreSQL</c> among its bonus ones
     /// counts once, as core. Without that, the same requirement would appear twice in the
@@ -158,8 +163,10 @@ public static class JobScorer
     /// fail to match.
     /// </para>
     /// </remarks>
-    private static List<ScoredSkill> Requirements(Job job)
+    public static IReadOnlyList<ScoredSkill> RequirementsOf(Job job)
     {
+        ArgumentNullException.ThrowIfNull(job);
+
         var seen = new HashSet<SkillKey>();
         var required = new List<ScoredSkill>();
 

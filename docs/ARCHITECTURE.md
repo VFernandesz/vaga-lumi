@@ -590,6 +590,42 @@ give.
 
 Reasons and alternatives are in [adr/0018](adr/0018-the-job-list.md).
 
+## The job page
+
+`GET /jobs/{slug}` is the advert's only reader, and the first caller the sanitiser has had.
+
+| Piece | Where | What it decides |
+| --- | --- | --- |
+| The read | `IJobDetailStore` / `JobDetailStore` | one row, left-joined to this reader's score |
+| The sanitising | `JobReader` | the single place an advert is made safe, per request |
+| The contract | `JobDetailResponse` | Markdown out, never HTML |
+| The screen | `web/src/app/vagas/[slug]` | `react-markdown` + `rehype-sanitize`, and the arithmetic |
+
+A separate port from `IJobListStore` on purpose: both read the same two tables for the same reader,
+but one is a page of trimmed projections and the other is a single row carrying up to 200 kB of
+Markdown. Keeping them apart is what keeps the advert out of the list by construction.
+
+The advert leaves the store exactly as the provider wrote it — sanitising on the way out is what
+[adr/0013](adr/0013-sanitising-the-advert-markdown.md) decided, so that a fix to the sanitiser
+reaches rows already in the table — and `JobReader` is the one place that performs it. Its unit
+tests exist to prove the sanitiser is *reached*, which is a failure every other assertion about the
+page would survive.
+
+The screen sanitises again and renders to React elements, never through `dangerouslySetInnerHTML`:
+a tag that survived both layers is still text. Images are dropped there and nowhere else, because
+the CSP in `web/src/proxy.ts` allows `img-src 'self' blob: data:` and would refuse them anyway.
+
+One trap worth naming: `sourceUrl` and `applyUrl` are fields, not advert text, so nothing in the
+Markdown pipeline touches them and the page puts them straight into an `href`. `safeUrl` in
+`web/src/lib/job.ts` is the only thing between a `javascript:` URL and a click. A project careful
+about untrusted Markdown can still hand an untrusted URL to an anchor tag in a different file.
+
+The score is shown as arithmetic — coverage, the two adjustments, the total — and says so when the
+total was clamped into 0–100. `JobScorer.RequirementsOf` is public so the skills the page lists are
+the ones the number was computed from rather than a second opinion about them.
+
+Reasons and alternatives are in [adr/0019](adr/0019-the-job-page.md).
+
 ## The audit trail
 
 `AuditLog` holds the actions worth a permanent record: today, storing and removing a Rebase token.

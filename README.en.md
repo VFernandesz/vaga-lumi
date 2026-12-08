@@ -65,6 +65,7 @@ the features listed above are not. [`docs/PLAN.md`](docs/PLAN.md) tracks the six
 | Profile with weighted skills and normalised synonyms | done |
 | The match score, versioned and tested | done |
 | Job list ordered by score, with filters in the URL | done |
+| Job page with the sanitised advert and the score's reason | done |
 | Following and hiding a job, with an outbox to Rebase | to do |
 
 Phases 0, 1 and 2 are complete: you can sign in, store the token, and the job catalogue keeps
@@ -72,8 +73,10 @@ itself current twice a day, scoped per user. Phase 3 is under way — the profil
 skills exists, different spellings of one skill count as one (`.NET Core` and `dotnet` are the same
 thing), and every job now carries a 0–100 score against your profile, recomputed whenever the
 catalogue or the profile changes. The job list now shows it on screen, ordered by score and with
-the filters in the URL, so a search can be bookmarked or shared. What is still missing is following
-and hiding a job, the pipeline and the tailored resume.
+the filters in the URL, so a search can be bookmarked or shared, and each job's own page opens the
+advert with the score's arithmetic beside it: skill coverage, the seniority adjustment, the contract
+adjustment. What is still missing is following and hiding a job, the pipeline and the tailored
+resume.
 
 ## How it is built
 
