@@ -311,7 +311,7 @@ Seis fases em sequência; cada uma termina com algo demonstrável e com os contr
 - [x] Cliente tipado da Rebase com Polly e *rate limiter*
 - [x] Job agendado com *upsert* por `Slug`, fechamento de vagas e `SyncRun`
 - [x] Testes de integração com WireMock (429, 401, 5xx)
-- [ ] Sanitização do Markdown dos anúncios
+- [x] Sanitização do Markdown dos anúncios
 
 **Fase 3 — Compatibilidade e lista de vagas** (pronta quando vejo todas as vagas ordenadas por nota, com motivo)
 

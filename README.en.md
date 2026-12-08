@@ -53,9 +53,17 @@ the features listed above are not. [`docs/PLAN.md`](docs/PLAN.md) tracks the six
 | Screen and endpoint for the Rebase token, validated before storing, encrypted | done |
 | Serilog with masking of sensitive data | done |
 
-Phases 0 and 1 are complete: you can sign in, store the token, and everything is scoped per user.
-What does not exist yet is the part that provides the value — the job catalogue, the match score,
-the pipeline and the tailored resume. Phase 2 starts with syncing from Rebase.
+| Phase 2 — syncing | |
+| --- | --- |
+| Typed Rebase client with Polly, a rate limiter and a response ceiling | done |
+| Syncing twice a day, one round at a time across every instance | done |
+| Integration tests against a stub server: 401, 429, 5xx | done |
+| Server-side sanitisation of the advert Markdown | done |
+
+Phases 0, 1 and 2 are complete: you can sign in, store the token, and the job catalogue keeps
+itself current twice a day, scoped per user. What does not exist yet is what makes that catalogue
+useful — the match score, the job list, the pipeline and the tailored resume. Phase 3 starts with
+the skills profile and the score.
 
 ## How it is built
 
@@ -82,7 +90,7 @@ without a database, an HTTP server or the Rebase API. The rule is not a conventi
 remember: architecture tests assert every arrow, and CI fails on a violation naming the offending
 type.
 
-.NET 10 · ASP.NET Core · EF Core · PostgreSQL · Next.js · TypeScript · Docker Compose · QuestPDF
+.NET 10 · ASP.NET Core · EF Core · PostgreSQL · Next.js · TypeScript · Docker Compose · Markdig · QuestPDF
 
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) has the full picture: the runtime topology, where
 secrets live, and what each project holds today versus what it will hold.
