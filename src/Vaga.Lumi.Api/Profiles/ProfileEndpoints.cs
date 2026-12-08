@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Vaga.Lumi.Api.Authentication;
 using Vaga.Lumi.Api.Contracts;
 using Vaga.Lumi.Application.Abstractions;
+using Vaga.Lumi.Application.Matching;
 using Vaga.Lumi.Domain.Catalog;
 using Vaga.Lumi.Domain.Profiles;
 
@@ -39,6 +40,7 @@ internal static class ProfileEndpoints
             SaveProfileRequest request,
             IValidator<SaveProfileRequest> validator,
             IProfileStore store,
+            JobMatcher matcher,
             CancellationToken cancellationToken) =>
         {
             var validation = await validator
@@ -53,11 +55,21 @@ internal static class ProfileEndpoints
             // Every value below has been checked above, which is why these calls can throw and
             // nothing catches them: reaching a throw here would mean the validator and the domain
             // had drifted apart, and a 500 is the right answer to that — it is a bug, not input.
-            var profile = await store
+            var saved = await store
                 .SaveAsync(ToDraft(request), cancellationToken)
                 .ConfigureAwait(false);
 
-            return Results.Ok(Describe(profile));
+            if (saved.Changed)
+            {
+                // In the request, not in the background. Every score the person is about to look at
+                // was computed against the profile they just replaced, and a job list sorted by
+                // yesterday's profile is the kind of wrong that looks like it is working. The cost
+                // is bounded by the catalogue's size and only the rows whose score moved are
+                // written, so a second save of the same profile does none of this.
+                await matcher.RecalculateAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            return Results.Ok(Describe(saved.Profile));
         })
         .WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes))
         .AddEndpointFilter<AntiforgeryFilter>()

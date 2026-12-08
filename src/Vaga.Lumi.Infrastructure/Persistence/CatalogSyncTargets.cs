@@ -37,6 +37,30 @@ internal sealed class CatalogSyncTargets : ICatalogSyncTargets
         _context = context;
     }
 
+    /// <summary>
+    /// Whose scores a recalculation should refresh.
+    /// </summary>
+    /// <remarks>
+    /// The same exception as the one below, with the same narrowness: the filter is skipped to
+    /// decide whose scope to open, and the projection reads <c>Profile.UserId</c> alone — no skill,
+    /// no seniority, nothing a user typed. Everything the recalculation then does happens inside a
+    /// per-user scope where the filter applies again. No <c>Distinct</c>, because one profile per
+    /// user is a unique index rather than a hope.
+    /// </remarks>
+    public async Task<IReadOnlyList<Guid>> ListProfiledUserIdsAsync(
+        CancellationToken cancellationToken)
+    {
+        var ids = await _context.Profiles
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Select(profile => profile.UserId)
+            .OrderBy(id => id)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return ids;
+    }
+
     public async Task<IReadOnlyList<Guid>> ListUserIdsAsync(CancellationToken cancellationToken)
     {
         // Ordered explicitly so the sequence is a contract rather than a side effect of the plan.

@@ -48,4 +48,27 @@ public interface IJobCatalogStore
         DateTimeOffset seenAt,
         DateTimeOffset closedAt,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Reads the next batch of jobs, ordered by id.
+    /// </summary>
+    /// <param name="after">
+    /// The id the previous batch ended on, or <see langword="null"/> to start. Keyset paging rather
+    /// than an offset: a recalculation has to see every job exactly once, and <c>SKIP</c> shifts
+    /// under a sync round inserting rows while it reads.
+    /// </param>
+    /// <param name="take">How many at most. The caller's batch size.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>
+    /// The batch, which is shorter than <paramref name="take"/> only at the end of the table.
+    /// </returns>
+    /// <remarks>
+    /// Every job, open or closed. A closed job keeps its score because somebody may have applied to
+    /// it and the pipeline still shows it; skipping them would leave rows whose score belongs to an
+    /// older rule with nothing to ever bring them forward.
+    /// </remarks>
+    public Task<IReadOnlyList<Job>> ListBatchAsync(
+        Guid? after,
+        int take,
+        CancellationToken cancellationToken);
 }

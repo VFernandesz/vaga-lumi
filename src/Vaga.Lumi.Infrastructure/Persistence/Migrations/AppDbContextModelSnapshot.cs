@@ -241,6 +241,52 @@ namespace Vaga.Lumi.Infrastructure.Persistence.Migrations
                     b.ToTable("ProviderCredentials");
                 });
 
+            modelBuilder.Entity("Vaga.Lumi.Domain.Matching.JobMatch", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("AlgorithmVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("ComputedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("HiringModelAdjustment")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("SeniorityAdjustment")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("SkillsScore")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("SkillsUnknown")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Value")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JobId");
+
+                    b.HasIndex("UserId", "JobId")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "Value")
+                        .IsDescending(false, true);
+
+                    b.ToTable("JobMatches");
+                });
+
             modelBuilder.Entity("Vaga.Lumi.Domain.Profiles.Profile", b =>
                 {
                     b.Property<Guid>("Id")
@@ -350,6 +396,81 @@ namespace Vaga.Lumi.Infrastructure.Persistence.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Vaga.Lumi.Domain.Matching.JobMatch", b =>
+                {
+                    b.HasOne("Vaga.Lumi.Domain.Catalog.Job", null)
+                        .WithMany()
+                        .HasForeignKey("JobId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.OwnsMany("Vaga.Lumi.Domain.Matching.ScoredSkill", "Matched", b1 =>
+                        {
+                            b1.Property<Guid>("JobMatchId");
+
+                            b1.Property<int>("__synthesizedOrdinal")
+                                .ValueGeneratedOnAdd();
+
+                            b1.Property<string>("Importance")
+                                .IsRequired()
+                                .HasMaxLength(16);
+
+                            b1.Property<string>("Key")
+                                .IsRequired()
+                                .HasMaxLength(80);
+
+                            b1.Property<string>("Name")
+                                .IsRequired()
+                                .HasMaxLength(80);
+
+                            b1.HasKey("JobMatchId", "__synthesizedOrdinal");
+
+                            b1.ToTable("JobMatches");
+
+                            b1
+                                .ToJson("Matched")
+                                .HasColumnType("jsonb");
+
+                            b1.WithOwner()
+                                .HasForeignKey("JobMatchId");
+                        });
+
+                    b.OwnsMany("Vaga.Lumi.Domain.Matching.ScoredSkill", "Missing", b1 =>
+                        {
+                            b1.Property<Guid>("JobMatchId");
+
+                            b1.Property<int>("__synthesizedOrdinal")
+                                .ValueGeneratedOnAdd();
+
+                            b1.Property<string>("Importance")
+                                .IsRequired()
+                                .HasMaxLength(16);
+
+                            b1.Property<string>("Key")
+                                .IsRequired()
+                                .HasMaxLength(80);
+
+                            b1.Property<string>("Name")
+                                .IsRequired()
+                                .HasMaxLength(80);
+
+                            b1.HasKey("JobMatchId", "__synthesizedOrdinal");
+
+                            b1.ToTable("JobMatches");
+
+                            b1
+                                .ToJson("Missing")
+                                .HasColumnType("jsonb");
+
+                            b1.WithOwner()
+                                .HasForeignKey("JobMatchId");
+                        });
+
+                    b.Navigation("Matched");
+
+                    b.Navigation("Missing");
                 });
 
             modelBuilder.Entity("Vaga.Lumi.Domain.Profiles.Profile", b =>

@@ -21,4 +21,15 @@ public interface ICatalogSyncTargets
     /// The users with a stored Rebase credential, in a stable order.
     /// </summary>
     public Task<IReadOnlyList<Guid>> ListUserIdsAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The users with a saved profile, in a stable order.
+    /// </summary>
+    /// <remarks>
+    /// A different question from the one above and deliberately a second method rather than a
+    /// parameter. Scoring and syncing have no reason to involve the same accounts: the round is
+    /// paid for by whoever's token works, while the scores belong to everyone with a profile —
+    /// including somebody who never stored a token and reads a catalogue a colleague's sync filled.
+    /// </remarks>
+    public Task<IReadOnlyList<Guid>> ListProfiledUserIdsAsync(CancellationToken cancellationToken);
 }
