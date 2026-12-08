@@ -187,10 +187,8 @@ public static class SkillVocabulary
         {
             aliases.Add(Fold(key), key);
 
-            foreach (var spelling in spellings)
+            foreach (var folded in spellings.Select(Fold))
             {
-                var folded = Fold(spelling);
-
                 if (!aliases.TryAdd(folded, key))
                 {
                     throw new InvalidOperationException(
