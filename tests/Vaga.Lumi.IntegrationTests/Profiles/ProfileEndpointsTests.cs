@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Vaga.Lumi.Domain.Catalog;
 using Vaga.Lumi.Domain.Users;
 using Vaga.Lumi.Infrastructure.Persistence;
 
@@ -306,6 +307,101 @@ public sealed class ProfileEndpointsTests : IAsyncLifetime
 
         Assert.Empty(body.GetProperty("skills").EnumerateArray());
         Assert.Equal(JsonValueKind.Null, body.GetProperty("updatedAt").ValueKind);
+    }
+
+    /// <summary>
+    /// Saving a profile rescores the catalogue in the same request.
+    /// </summary>
+    /// <remarks>
+    /// The screen the next phase item builds reads these rows to sort the job list. Left to the
+    /// twice-daily sync, the list right after onboarding would be sorted by a profile that no
+    /// longer exists — the kind of wrong that looks like a working system.
+    /// </remarks>
+    [Fact]
+    public async Task Save_Scores_TheCatalogueAgainstTheSavedProfile()
+    {
+        var user = await SeedUserAsync();
+        var job = await SeedJobAsync("C#");
+
+        using var factory = Host(user);
+        using var client = await SignedInClientAsync(factory);
+
+        using var saved = await SaveAsync(client, new
+        {
+            skills = new[] { new { name = "csharp", weight = 5 } },
+        });
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+
+        using var context = Context(user);
+        var match = await context.JobMatches
+            .SingleAsync(entry => entry.JobId == job, TestContext.Current.CancellationToken);
+
+        Assert.Equal(100, match.SkillsScore);
+        Assert.Equal(["csharp"], match.Matched.Select(skill => skill.Key.Value));
+    }
+
+    /// <summary>
+    /// A save that changes nothing does not touch the scores either. The same property the profile
+    /// row has, for the same reason: a screen that submits without an edit should leave no trace.
+    /// </summary>
+    [Fact]
+    public async Task Save_Leaves_TheScoresAloneWhenTheProfileDidNotChange()
+    {
+        var user = await SeedUserAsync();
+        var job = await SeedJobAsync("C#");
+
+        using var factory = Host(user);
+        using var client = await SignedInClientAsync(factory);
+
+        var body = new { skills = new[] { new { name = "csharp", weight = 5 } } };
+
+        using (var first = await SaveAsync(client, body))
+        {
+            Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        }
+
+        DateTimeOffset computedAt;
+
+        using (var context = Context(user))
+        {
+            computedAt = await context.JobMatches
+                .Where(entry => entry.JobId == job)
+                .Select(entry => entry.ComputedAt)
+                .SingleAsync(TestContext.Current.CancellationToken);
+        }
+
+        using (var second = await SaveAsync(client, body))
+        {
+            Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        }
+
+        using var after = Context(user);
+        var match = await after.JobMatches
+            .SingleAsync(entry => entry.JobId == job, TestContext.Current.CancellationToken);
+
+        Assert.Equal(computedAt, match.ComputedAt);
+    }
+
+    /// <summary>
+    /// A job in the shared catalogue, so a save has something to score. The slug is unique per test
+    /// because the catalogue is shared by every class using this container.
+    /// </summary>
+    private async Task<Guid> SeedJobAsync(string skill)
+    {
+        var job = Job.FromCatalog(
+            new CatalogJob
+            {
+                Slug = $"profile-scored-{Guid.NewGuid():N}",
+                Title = "A job",
+                Skills = [skill],
+            },
+            DateTimeOffset.UtcNow);
+
+        using var context = new AppDbContext(_options, new TestCurrentUser());
+        context.Jobs.Add(job);
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        return job.Id;
     }
 
     private VagaLumiApiFactory Host(Guid user) => new(_connectionString, signedInAs: user);

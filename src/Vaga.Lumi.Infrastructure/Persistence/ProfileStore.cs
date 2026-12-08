@@ -41,7 +41,9 @@ internal sealed class ProfileStore : IProfileStore
     /// what keeps <see cref="Profile.UpdatedAt"/> meaning "when the profile last changed" when a
     /// screen saves on every blur.
     /// </remarks>
-    public async Task<Profile> SaveAsync(ProfileDraft draft, CancellationToken cancellationToken)
+    public async Task<ProfileSaved> SaveAsync(
+        ProfileDraft draft,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(draft);
 
@@ -59,15 +61,20 @@ internal sealed class ProfileStore : IProfileStore
 
             await _context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-            return profile;
+            // A first save is a change whatever the draft held, including an empty one. There was
+            // no profile before and there is one now, and what depends on it has nothing cached
+            // from before that it could still be right about.
+            return new ProfileSaved(profile, Changed: true);
         }
 
-        if (profile.Replace(draft, now))
+        var changed = profile.Replace(draft, now);
+
+        if (changed)
         {
             await _context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        return profile;
+        return new ProfileSaved(profile, changed);
     }
 
     /// <summary>

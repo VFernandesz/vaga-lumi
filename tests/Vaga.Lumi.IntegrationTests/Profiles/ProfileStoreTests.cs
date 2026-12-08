@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Vaga.Lumi.Application.Abstractions;
 using Vaga.Lumi.Domain.Catalog;
 using Vaga.Lumi.Domain.Profiles;
 using Vaga.Lumi.Domain.Skills;
@@ -160,6 +161,45 @@ public sealed class ProfileStoreTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// The flag the caller recomputes the scores from.
+    /// </summary>
+    /// <remarks>
+    /// Reported rather than inferred from <see cref="Profile.UpdatedAt"/>, which the caller would
+    /// have to have remembered the previous value of. A first save counts as a change whatever the
+    /// draft held: there was no profile before and there is one now.
+    /// </remarks>
+    [Fact]
+    public async Task Save_Reports_WhetherAnythingChanged()
+    {
+        var user = await SeedUserAsync();
+
+        var first = await SaveAndReportAsync(user, Draft());
+        var repeat = await SaveAndReportAsync(user, Draft());
+        var edited = await SaveAndReportAsync(
+            user,
+            Draft() with { Skills = [ProfileSkill.Create("Go", 4)] });
+
+        Assert.True(first.Changed);
+        Assert.False(repeat.Changed);
+        Assert.True(edited.Changed);
+    }
+
+    /// <summary>
+    /// A first save of an empty draft is still a change. Nothing moved inside the profile, but a
+    /// profile now exists where none did, and what depends on one has nothing it is still right
+    /// about.
+    /// </summary>
+    [Fact]
+    public async Task Save_Reports_AChange_OnAFirstEmptyProfile()
+    {
+        var user = await SeedUserAsync();
+
+        var saved = await SaveAndReportAsync(user, new ProfileDraft());
+
+        Assert.True(saved.Changed);
+    }
+
+    /// <summary>
     /// A second save replaces the skills rather than appending to them. The JSON column is written
     /// whole, and a profile that accumulated every skill ever typed would be nobody's profile.
     /// </summary>
@@ -238,7 +278,10 @@ public sealed class ProfileStoreTests : IAsyncLifetime
         Skills = [ProfileSkill.Create("C#", 5, 7), ProfileSkill.Create("postgres", 3)],
     };
 
-    private async Task<Profile> SaveAsync(Guid user, ProfileDraft draft)
+    private async Task<Profile> SaveAsync(Guid user, ProfileDraft draft) =>
+        (await SaveAndReportAsync(user, draft)).Profile;
+
+    private async Task<ProfileSaved> SaveAndReportAsync(Guid user, ProfileDraft draft)
     {
         using var context = CreateContext(user);
 

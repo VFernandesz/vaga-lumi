@@ -63,14 +63,15 @@ the features listed above are not. [`docs/PLAN.md`](docs/PLAN.md) tracks the six
 | Phase 3 — matching and the job list | |
 | --- | --- |
 | Profile with weighted skills and normalised synonyms | done |
-| The match score, versioned and tested | to do |
+| The match score, versioned and tested | done |
 | Job list with filters in the URL, follow and hide | to do |
 
 Phases 0, 1 and 2 are complete: you can sign in, store the token, and the job catalogue keeps
 itself current twice a day, scoped per user. Phase 3 is under way — the profile with weighted
-skills exists, and different spellings of one skill count as one (`.NET Core` and `dotnet` are the
-same thing). What is still missing is what makes the catalogue useful: the match score, the job
-list, the pipeline and the tailored resume.
+skills exists, different spellings of one skill count as one (`.NET Core` and `dotnet` are the same
+thing), and every job now carries a 0–100 score against your profile, recomputed whenever the
+catalogue or the profile changes. What is still missing is the screen that shows it: the job list
+with filters, the pipeline and the tailored resume.
 
 ## How it is built
 

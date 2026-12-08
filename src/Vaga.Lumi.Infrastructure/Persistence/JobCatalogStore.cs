@@ -107,6 +107,42 @@ internal sealed class JobCatalogStore : IJobCatalogStore
                 cancellationToken);
 
     /// <summary>
+    /// Reads the next batch of jobs, ordered by id.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Untracked, and the only read in this class that is. The caller scores these and throws them
+    /// away; tracking them would keep every advert's Markdown alive in the change tracker for the
+    /// length of a recalculation, and offer to save rows nothing intends to change.
+    /// </para>
+    /// <para>
+    /// Keyset paging on the primary key, so the walk is index-ordered and stable while a sync round
+    /// inserts underneath it. The ids are version 7, so the order is also the order the rows were
+    /// first seen in — not relied upon, but it makes a batch legible in a log.
+    /// </para>
+    /// </remarks>
+    public async Task<IReadOnlyList<Job>> ListBatchAsync(
+        Guid? after,
+        int take,
+        CancellationToken cancellationToken)
+    {
+        if (take <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(take), take, "A batch needs a size.");
+        }
+
+        var jobs = await _context.Jobs
+            .AsNoTracking()
+            .Where(job => after == null || job.Id > after)
+            .OrderBy(job => job.Id)
+            .Take(take)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return jobs;
+    }
+
+    /// <summary>
     /// Keeps the last entry for each slug.
     /// </summary>
     /// <remarks>

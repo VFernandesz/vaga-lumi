@@ -5,6 +5,7 @@ using Vaga.Lumi.Domain;
 using Vaga.Lumi.Domain.Auditing;
 using Vaga.Lumi.Domain.Catalog;
 using Vaga.Lumi.Domain.Credentials;
+using Vaga.Lumi.Domain.Matching;
 using Vaga.Lumi.Domain.Profiles;
 using Vaga.Lumi.Domain.Users;
 
@@ -75,6 +76,12 @@ public sealed class AppDbContext : DbContext
     /// The record of sync rounds. Shared like the catalogue it syncs.
     /// </summary>
     public DbSet<SyncRun> SyncRuns => Set<SyncRun>();
+
+    /// <summary>
+    /// What each user's profile makes of each job. Personal and filtered, unlike the
+    /// <see cref="Job"/> it points at: the catalogue is shared, the score is not.
+    /// </summary>
+    public DbSet<JobMatch> JobMatches => Set<JobMatch>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

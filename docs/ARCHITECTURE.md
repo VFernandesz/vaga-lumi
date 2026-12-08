@@ -65,12 +65,12 @@ closes a project cycle. The tests cover what MSBuild cannot see, such as `Api �
 
 | Project | Today | Planned |
 | --- | --- | --- |
-| `Vaga.Lumi.Domain` | `User`, `UserSession`, `ProviderCredential`, `ProviderToken`, `AuditLog`, `Job`, `SyncRun`, `CatalogJob`, `Profile`, `ProfileSkill`, `SkillKey`, `SkillVocabulary`, `IUserOwned`, `JobScorer`, `MatchScore` | `JobMatch`, `Application`, pipeline rules |
-| `Vaga.Lumi.Application` | the ports (`ICurrentUser`, `IRebaseCatalog`, `ICatalogSource`, `ISyncLock`, `ICatalogSyncTargets`, `IMarkdownSanitizer`, `IProfileStore`, …), the `CatalogSynchronizer` use case and `SyncSchedule` | more use cases, DTOs, FluentValidation validators |
-| `Vaga.Lumi.Infrastructure` | `AppDbContext` with `UserId` scoping, six migrations, the masking log set-up, the Rebase clients with Polly and the shared call budget, the catalogue and profile stores, the scheduled sync and its advisory lock, the advert sanitiser | `IFileStorage`, `IChatClient` adapters |
+| `Vaga.Lumi.Domain` | `User`, `UserSession`, `ProviderCredential`, `ProviderToken`, `AuditLog`, `Job`, `SyncRun`, `CatalogJob`, `Profile`, `ProfileSkill`, `SkillKey`, `SkillVocabulary`, `IUserOwned`, `JobScorer`, `MatchScore`, `JobMatch` | `Application`, pipeline rules |
+| `Vaga.Lumi.Application` | the ports (`ICurrentUser`, `IRebaseCatalog`, `ICatalogSource`, `ISyncLock`, `ICatalogSyncTargets`, `IMarkdownSanitizer`, `IProfileStore`, `IJobMatchStore`, …), the `CatalogSynchronizer` and `JobMatcher` use cases and `SyncSchedule` | more use cases, DTOs, FluentValidation validators |
+| `Vaga.Lumi.Infrastructure` | `AppDbContext` with `UserId` scoping, seven migrations, the masking log set-up, the Rebase clients with Polly and the shared call budget, the catalogue, profile and match stores, the scheduled sync with its advisory lock and the recalculation that follows it, the advert sanitiser | `IFileStorage`, `IChatClient` adapters |
 | `Vaga.Lumi.Api` | GitHub OAuth with a server-side session, antiforgery, `/me/credentials/rebase`, `/me/profile`, health probes, `ProblemDetails`, forwarded headers, OpenAPI | `/jobs`, `/applications`, rate limiting |
-| `Vaga.Lumi.Worker` | host that composes the infrastructure and the twice-daily catalogue sync | match recalculation, PDF generation |
-| `tests/…UnitTests` | domain entities, `ProviderToken`, the catalogue query and result types, the sync schedule, the skill vocabulary, the profile and the match score | pipeline rules |
+| `Vaga.Lumi.Worker` | host that composes the infrastructure, the twice-daily catalogue sync and the recalculation after it | PDF generation |
+| `tests/…UnitTests` | domain entities, `ProviderToken`, the catalogue query and result types, the sync schedule, the skill vocabulary, the profile, the match score and the recalculation | pipeline rules |
 | `tests/…IntegrationTests` | health probes, auth, user scoping and BOLA against PostgreSQL via Testcontainers, the Rebase clients and whole sync rounds against WireMock | grows with the endpoints |
 | `tests/…ArchitectureTests` | 6 layer rules | grows with the layers |
 | `web/` | App Router shell, server-side health call, CSP nonce, the settings and profile screens | job list, filters, kanban, shadcn/ui |
@@ -315,7 +315,8 @@ Nothing below exists in the repository today:
 - any screen beyond the status page, settings and the profile: the job list, filters and the kanban
 - the outbox that mirrors "follow" and "hide" back to the provider
 - any endpoint that serves a job, so the advert sanitiser has nothing calling it yet
-- `JobMatch`: a score is computed by `JobScorer`, but nothing stores it, so no list is sorted by it
+- any reader of a score: the rows are computed and indexed, and the screen that sorts by them is the
+  next item
 - resume generation and QuestPDF
 
 Both constraints that were open for phase 1 are settled. The read-only root filesystem needs a
@@ -512,8 +513,44 @@ asserted in the tests as a literal, not against the constant — compared agains
 would pass whatever the constant said.
 
 Reasons, the numbers' justifications and the rejected alternatives are in
-[adr/0015](adr/0015-the-match-score.md). The `JobMatch` entity that stores a score, and the
-recomputation triggered by a sync round and by a profile change, are the next item.
+[adr/0015](adr/0015-the-match-score.md).
+
+## Storing a score, and keeping it current
+
+A score is stored, not computed per request: the job list sorts and filters by it, and sorting on a
+value computed in memory means reading every job to show twenty. The price is that a stored number
+can fall behind the job or the profile it came from, so the design is mostly about catching up.
+
+| Concern | Where | Note |
+| --- | --- | --- |
+| The stored score | `JobMatch` | personal, one row per user per job; parts as columns, the two skill lists as `jsonb` |
+| Change detection | `JobMatch.Update` | returns whether anything moved, over the version, the parts and both lists |
+| The walk | `JobMatcher` | reads the profile once, pages the catalogue by keyset, upserts each batch |
+| Persistence | `JobMatchStore` | one read and one write per batch; nothing is saved when nothing changed |
+| Indexes | `(UserId, JobId)` unique, `(UserId, Value DESC)` | one score per job; the order the list will read |
+
+`ComputedAt` means *when this score last changed*, not when it was last checked — the same reading
+`Profile.UpdatedAt` has. `AlgorithmVersion` takes part in the comparison, so a change to
+`JobScorer.Version` makes every stored row differ from its recomputation and the next pass rewrites
+it; no migration has to go and find them.
+
+The recalculation walks every job every time rather than working out which ones need it. Three things
+invalidate a score — the job changed, the profile changed, the rule changed — and only the first is
+visible in the catalogue.
+
+Two triggers:
+
+- **A successful sync round**, inside the lock it already holds, for everyone with a profile and not
+  only the account whose token paid for the round: the catalogue is shared. A failure inside one
+  user's recalculation is logged and swallowed per user, since the sync itself succeeded.
+- **A profile save that changed something**, in the request. `IProfileStore.SaveAsync` reports
+  whether anything changed — information `Profile.Replace` already produced. Left to the twice-daily
+  sync, the list right after onboarding would be sorted by a profile that no longer exists.
+
+Somebody with no profile has no rows: scoring against nothing is well defined and would store a
+table of zeroes that says nothing an absent row does not.
+
+Reasons and alternatives are in [adr/0016](adr/0016-storing-and-refreshing-the-match-score.md).
 
 ## The audit trail
 

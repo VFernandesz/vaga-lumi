@@ -2,7 +2,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Vaga.Lumi.Application.Abstractions;
 using Vaga.Lumi.Application.Catalog;
+using Vaga.Lumi.Application.Matching;
 using Vaga.Lumi.Domain.Catalog;
+using Vaga.Lumi.Domain.Matching;
 using Vaga.Lumi.Infrastructure.Persistence;
 
 namespace Vaga.Lumi.Infrastructure.Catalog;
@@ -58,6 +60,11 @@ internal sealed partial class CatalogSyncRunner
     /// How many rounds ran. Zero when another instance held the lock or nobody has a token; one
     /// when the first credential worked, which is the ordinary case.
     /// </returns>
+    /// <remarks>
+    /// A successful round is followed by a recalculation of everybody's scores, inside the same
+    /// lock. The catalogue the scores were computed against has just changed, and a stored score
+    /// that no longer matches the job beside it is the one failure this feature cannot show.
+    /// </remarks>
     public async Task<int> RunPassAsync(CancellationToken cancellationToken)
     {
         await using var held = await _lock.TryAcquireAsync(cancellationToken).ConfigureAwait(false);
@@ -91,6 +98,8 @@ internal sealed partial class CatalogSyncRunner
 
             if (await RunOneAsync(userId, cancellationToken).ConfigureAwait(false))
             {
+                await RescoreAsync(cancellationToken).ConfigureAwait(false);
+
                 return rounds;
             }
 
@@ -101,6 +110,91 @@ internal sealed partial class CatalogSyncRunner
         }
 
         return rounds;
+    }
+
+    /// <summary>
+    /// Recomputes every profiled user's scores against the catalogue the round just refreshed.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Unconditional after a successful round, rather than skipped when the round changed nothing.
+    /// The gate looks obvious and is wrong: a profile saved while this process was down, and above
+    /// all a change to <see cref="JobScorer.Version"/>, leave every stored score stale with
+    /// nothing in the catalogue to announce it. A pass that finds nothing to do says so in one
+    /// line and costs a read.
+    /// </para>
+    /// <para>
+    /// Everybody with a profile, not only the account whose credential paid for the round. The
+    /// catalogue is shared, so one person's sync refreshes the jobs that everyone else's scores
+    /// were computed from.
+    /// </para>
+    /// <para>
+    /// A failure here is logged and swallowed. The catalogue is already updated and the sync
+    /// succeeded, so failing the pass would misreport what happened; the recalculation is
+    /// idempotent and the next pass — or the user's next profile save — does it again.
+    /// </para>
+    /// </remarks>
+    private async Task RescoreAsync(CancellationToken cancellationToken)
+    {
+        var users = await ListProfiledAsync(cancellationToken).ConfigureAwait(false);
+
+        if (users.Count == 0)
+        {
+            LogNoProfiles(_logger);
+
+            return;
+        }
+
+        foreach (var userId in users)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            try
+            {
+                var report = await RescoreOneAsync(userId, cancellationToken).ConfigureAwait(false);
+
+                LogRescored(
+                    _logger,
+                    report.JobsScored,
+                    report.Created,
+                    report.Updated,
+                    report.Unchanged);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException
+                && !(exception is OperationCanceledException && cancellationToken.IsCancellationRequested))
+            {
+                // Per user, so one broken profile does not cost everybody else their scores. The
+                // exception is logged whole through the formatter that masks sensitive values.
+                LogRescoreFailed(_logger, exception);
+            }
+        }
+    }
+
+    private async Task<MatchRecalculationReport> RescoreOneAsync(
+        Guid userId,
+        CancellationToken cancellationToken)
+    {
+        // A scope per user, settled before anything is resolved from it — the same rule as the
+        // sync round itself, and for the same reason: the context, the profile and the global query
+        // filter all read the identity from this scope.
+        await using var scope = _scopes.CreateAsyncScope();
+
+        scope.ServiceProvider.GetRequiredService<WorkerCurrentUser>().Become(userId);
+
+        return await scope.ServiceProvider
+            .GetRequiredService<JobMatcher>()
+            .RecalculateAsync(cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyList<Guid>> ListProfiledAsync(CancellationToken cancellationToken)
+    {
+        await using var scope = _scopes.CreateAsyncScope();
+
+        return await scope.ServiceProvider
+            .GetRequiredService<ICatalogSyncTargets>()
+            .ListProfiledUserIdsAsync(cancellationToken)
+            .ConfigureAwait(false);
     }
 
     private async Task<IReadOnlyList<Guid>> ListTargetsAsync(CancellationToken cancellationToken)
@@ -172,6 +266,34 @@ internal sealed partial class CatalogSyncRunner
         Level = LogLevel.Information,
         Message = "Trying the next stored credential.")]
     private static partial void LogTryingAnotherCredential(ILogger logger);
+
+    [LoggerMessage(
+        EventId = 1406,
+        Level = LogLevel.Information,
+        Message = "Nobody has saved a profile, so there is nothing to score.")]
+    private static partial void LogNoProfiles(ILogger logger);
+
+    /// <remarks>
+    /// No user id in the message. Which account was scored is not information this log needs, and
+    /// an id is a step towards a log that identifies people.
+    /// </remarks>
+    [LoggerMessage(
+        EventId = 1407,
+        Level = LogLevel.Information,
+        Message = "Scored {Jobs} job(s) for one profile: {Created} new, {Updated} changed, "
+            + "{Unchanged} unchanged.")]
+    private static partial void LogRescored(
+        ILogger logger,
+        int jobs,
+        int created,
+        int updated,
+        int unchanged);
+
+    [LoggerMessage(
+        EventId = 1408,
+        Level = LogLevel.Warning,
+        Message = "Recalculating one profile's scores failed; the catalogue sync itself succeeded.")]
+    private static partial void LogRescoreFailed(ILogger logger, Exception exception);
 
     [LoggerMessage(
         EventId = 1404,

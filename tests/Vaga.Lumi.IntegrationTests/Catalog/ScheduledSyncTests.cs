@@ -9,6 +9,8 @@ using Microsoft.Extensions.Options;
 using Vaga.Lumi.Application.Abstractions;
 using Vaga.Lumi.Domain.Catalog;
 using Vaga.Lumi.Domain.Credentials;
+using Vaga.Lumi.Domain.Matching;
+using Vaga.Lumi.Domain.Profiles;
 using Vaga.Lumi.Domain.Users;
 using Vaga.Lumi.Infrastructure;
 using Vaga.Lumi.Infrastructure.Catalog;
@@ -223,6 +225,84 @@ public sealed class ScheduledSyncTests : IAsyncLifetime, IDisposable
     }
 
     /// <summary>
+    /// A successful round is followed by a recalculation of the scores, for everybody with a
+    /// profile rather than only the account whose token paid for the round.
+    /// </summary>
+    /// <remarks>
+    /// The catalogue the stored scores were computed against has just changed, so this is the only
+    /// moment a background process can keep them honest. Alice has the credential and Bob only a
+    /// profile, which is the arrangement that would break a pass that rescored its own account and
+    /// stopped there.
+    /// </remarks>
+    [Fact]
+    public async Task Pass_Rescores_EveryProfile_AfterASuccessfulRound()
+    {
+        using var world = Build(_ => PageWithSkills());
+
+        var alice = await SeedUserAsync();
+        var bob = await SeedUserAsync();
+
+        await world.SeedCredentialAsync(alice, FirstToken);
+        await SeedProfileAsync(alice, "csharp");
+        await SeedProfileAsync(bob, "docker");
+
+        var rounds = await world.RunPassAsync();
+
+        Assert.Equal(1, rounds);
+
+        using var context = Context(null);
+        var job = await context.Jobs.SingleAsync(TestContext.Current.CancellationToken);
+
+        // Scoped to these two users rather than counting the table. The profiles table is shared
+        // with the classes that test the profile itself, and their users get scored too — which is
+        // the behaviour under test here, not interference with it.
+        var scores = await context.JobMatches
+            .IgnoreQueryFilters()
+            .Where(match => match.JobId == job.Id)
+            .Where(match => match.UserId == alice || match.UserId == bob)
+            .ToListAsync(TestContext.Current.CancellationToken);
+
+        // The job asks for C# as a core skill and Docker as a bonus, so the denominator is
+        // (3 + 1) * 5 = 20. Alice holds the core one at full weight and earns 15 of it, Bob the
+        // bonus one and earns 5 — the two numbers differing is the proof that each row was
+        // computed from its own profile.
+        Assert.Equal(2, scores.Count);
+        Assert.Equal(75, scores.Single(score => score.UserId == alice).SkillsScore);
+        Assert.Equal(25, scores.Single(score => score.UserId == bob).SkillsScore);
+        Assert.All(scores, score => Assert.Equal(JobScorer.Version, score.AlgorithmVersion));
+    }
+
+    /// <summary>
+    /// A failed round leaves the scores alone. Nothing in the catalogue moved, so recomputing would
+    /// write the same numbers — and the honest report of the pass is the failure, not a tidy-up.
+    /// </summary>
+    /// <remarks>
+    /// The catalogue is seeded before the pass, which is what gives the assertion teeth: with an
+    /// empty table, a pass that rescored anyway would write nothing and look identical to one that
+    /// did not try. A deliberate sabotage of the ordering proved exactly that about the first
+    /// version of this test.
+    /// </remarks>
+    [Fact]
+    public async Task Pass_Rescores_Nothing_WhenTheRoundFails()
+    {
+        using var world = Build(_ => new HttpResponseMessage(HttpStatusCode.Unauthorized));
+
+        var user = await SeedUserAsync();
+        await world.SeedCredentialAsync(user, FirstToken);
+        await SeedProfileAsync(user, "csharp");
+        await SeedJobAsync();
+
+        await world.RunPassAsync();
+
+        using var context = Context(null);
+
+        Assert.Empty(await context.JobMatches
+            .IgnoreQueryFilters()
+            .Where(match => match.UserId == user)
+            .ToListAsync(TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>
     /// The hosted service itself, started the way the host starts it. Covers the one path that does
     /// not wait on a clock, which is also the one a person uses after <c>docker compose up</c>.
     /// </summary>
@@ -424,6 +504,48 @@ public sealed class ScheduledSyncTests : IAsyncLifetime, IDisposable
 
         return user.Id;
     }
+
+    /// <summary>
+    /// A job already in the catalogue, for the tests that need something to score before the pass
+    /// fetches anything.
+    /// </summary>
+    private async Task SeedJobAsync()
+    {
+        using var context = Context(null);
+
+        context.Jobs.Add(Job.FromCatalog(
+            new CatalogJob { Slug = "already-here", Title = "Already here", CoreSkills = ["C#"] },
+            Slot));
+
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// A profile with one skill at full weight, saved the way the API saves it.
+    /// </summary>
+    private async Task SeedProfileAsync(Guid user, string skill)
+    {
+        using var context = Context(user);
+
+        await new ProfileStore(context, new FakeTimeProvider(Slot)).SaveAsync(
+            new ProfileDraft { Skills = [ProfileSkill.Create(skill, 5)] },
+            TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// The same single job, with a core skill and a bonus one, so a score computed from it is a
+    /// number worth asserting rather than the neutral 50 an untagged job gets.
+    /// </summary>
+    private static HttpResponseMessage PageWithSkills() => new(HttpStatusCode.OK)
+    {
+        Content = new StringContent(
+            """
+            {"data":[{"slug":"dev","title":"Dev",
+                      "skills_principais":["C#"],
+                      "skills_diferenciais":["Docker"]}],
+             "meta":{"total":1,"pagina":1,"paginas":1,"por_pagina":50} }
+            """),
+    };
 
     private static HttpResponseMessage Page() => new(HttpStatusCode.OK)
     {

@@ -68,6 +68,17 @@ internal sealed class FakeJobCatalogStore : IJobCatalogStore
 
         return Task.FromResult(ClosesToReport);
     }
+
+    /// <summary>
+    /// Not part of a sync round. A sync writes the catalogue; reading it back in batches is what
+    /// the recalculation does, and <c>FakeJobCatalogue</c> in the matching tests stands in for it
+    /// there.
+    /// </summary>
+    public Task<IReadOnlyList<Job>> ListBatchAsync(
+        Guid? after,
+        int take,
+        CancellationToken cancellationToken) =>
+        throw new NotSupportedException("A sync round does not read the catalogue back.");
 }
 
 /// <summary>

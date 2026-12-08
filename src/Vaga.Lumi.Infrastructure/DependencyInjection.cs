@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Vaga.Lumi.Application.Abstractions;
 using Vaga.Lumi.Application.Catalog;
+using Vaga.Lumi.Application.Matching;
 using Vaga.Lumi.Infrastructure.Catalog;
 using Vaga.Lumi.Infrastructure.Persistence;
 using Vaga.Lumi.Infrastructure.Rebase;
@@ -77,6 +78,7 @@ public static class DependencyInjection
         services.AddScoped<IAuditTrail, AuditTrail>();
         services.AddScoped<IJobCatalogStore, JobCatalogStore>();
         services.AddScoped<IProfileStore, ProfileStore>();
+        services.AddScoped<IJobMatchStore, JobMatchStore>();
         services.AddScoped<ISyncRunStore, SyncRunStore>();
         services.AddScoped<ICatalogSource, CurrentUserCatalogSource>();
         services.AddScoped<ICatalogSyncTargets, CatalogSyncTargets>();
@@ -95,6 +97,7 @@ public static class DependencyInjection
         // The use case itself. It lives in the application layer, which has no DI package of its
         // own, so its registration belongs here with the ports it depends on.
         services.AddScoped<CatalogSynchronizer>();
+        services.AddScoped<JobMatcher>();
 
         // A fallback, unlike ICurrentUser: a host with no request context still has a legitimate
         // answer for "where did this come from" — nowhere — whereas scoping data to a default user
