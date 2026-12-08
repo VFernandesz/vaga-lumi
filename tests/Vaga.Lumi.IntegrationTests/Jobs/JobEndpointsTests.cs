@@ -276,6 +276,166 @@ public sealed class JobEndpointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
+    [Fact]
+    public async Task Job_Answers_TheWholeJobAndItsScore()
+    {
+        var reader = await SeedUserAsync();
+        var id = await SeedJobAsync(
+            "backend-dev",
+            skills: [".NET Core"],
+            seniority: JobSeniority.Mid,
+            description: "# Vaga\n\nTexto da vaga.");
+        await ScoreAsync(reader, id, 73);
+
+        var (status, body) = await FindAsync(reader, "backend-dev");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal("backend-dev", body.GetProperty("slug").GetString());
+        Assert.Equal("Job backend-dev", body.GetProperty("title").GetString());
+        Assert.Equal("Mid", body.GetProperty("seniority").GetString());
+        Assert.Equal("Open", body.GetProperty("status").GetString());
+        Assert.Contains("Texto da vaga.", body.GetProperty("descriptionMarkdown").GetString()!, StringComparison.Ordinal);
+
+        var skill = body.GetProperty("skills").EnumerateArray().Single();
+        Assert.Equal(".NET", skill.GetProperty("name").GetString());
+        Assert.Equal("Listed", skill.GetProperty("importance").GetString());
+
+        var match = body.GetProperty("match");
+        Assert.Equal(73, match.GetProperty("value").GetInt32());
+        Assert.Equal(JobScorer.Version, match.GetProperty("algorithmVersion").GetInt32());
+        Assert.Equal(".NET", match.GetProperty("matched").EnumerateArray().Single().GetProperty("name").GetString());
+    }
+
+    /// <summary>
+    /// The sanitiser's first real caller, over HTTP.
+    /// </summary>
+    /// <remarks>
+    /// Not a second test of the sanitiser, which has its own: this one proves it is reached. The
+    /// advert is the largest piece of untrusted text in the system, and a route that forgot to
+    /// sanitise would pass every other assertion on this page.
+    /// </remarks>
+    [Fact]
+    public async Task Job_Sanitises_TheAdvertBeforeSendingIt()
+    {
+        var reader = await SeedUserAsync();
+        await SeedJobAsync(
+            "backend-dev",
+            description: """
+                # Vaga
+
+                <script>alert(1)</script>
+
+                Candidate-se [aqui](javascript:alert(1)) ou [aqui](/me/credentials/rebase).
+
+                <img src=x onerror="alert(1)">
+                """);
+
+        var (_, body) = await FindAsync(reader, "backend-dev");
+        var advert = body.GetProperty("descriptionMarkdown").GetString()!;
+
+        Assert.DoesNotContain("<script", advert, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("onerror", advert, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("javascript:", advert, StringComparison.OrdinalIgnoreCase);
+
+        // A refused link keeps its text and loses its destination, including the relative one,
+        // which would otherwise point a reader at this application's own endpoints.
+        Assert.DoesNotContain("/me/credentials/rebase", advert, StringComparison.Ordinal);
+        Assert.Contains("aqui", advert, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Job_Answers_AJobWithNoAdvertAtAll()
+    {
+        var reader = await SeedUserAsync();
+        await SeedJobAsync("backend-dev");
+
+        var (status, body) = await FindAsync(reader, "backend-dev");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("descriptionMarkdown").ValueKind);
+    }
+
+    [Fact]
+    public async Task Job_Answers_AJobNobodyHasScored()
+    {
+        var reader = await SeedUserAsync();
+        await SeedJobAsync("backend-dev");
+
+        var (_, body) = await FindAsync(reader, "backend-dev");
+
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("match").ValueKind);
+    }
+
+    [Fact]
+    public async Task Job_Answers_NotFoundForASlugNobodyHas()
+    {
+        var reader = await SeedUserAsync();
+        await SeedJobAsync("backend-dev");
+
+        var (status, _) = await FindAsync(reader, "frontend-dev");
+
+        Assert.Equal(HttpStatusCode.NotFound, status);
+    }
+
+    /// <summary>
+    /// A path segment longer than any slug can be is refused rather than looked up: the answer is
+    /// known without asking the database, and rule 5 asks for the bound to be stated.
+    /// </summary>
+    [Fact]
+    public async Task Job_Refuses_ASlugLongerThanOneCanBe()
+    {
+        var reader = await SeedUserAsync();
+
+        var (status, _) = await FindAsync(reader, new string('a', Job.SlugMaxLength + 1));
+
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+    }
+
+    /// <summary>
+    /// Rule 3 on the detail route. Alice's score for a shared job is not in Bob's copy of it.
+    /// </summary>
+    [Fact]
+    public async Task OneReadersScore_Is_InvisibleToAnother_OnTheJobPage()
+    {
+        var alice = await SeedUserAsync();
+        var bob = await SeedUserAsync();
+        var id = await SeedJobAsync("shared");
+
+        await ScoreAsync(alice, id, 90);
+
+        var (_, asBob) = await FindAsync(bob, "shared");
+
+        Assert.Equal("shared", asBob.GetProperty("slug").GetString());
+        Assert.Equal(JsonValueKind.Null, asBob.GetProperty("match").ValueKind);
+    }
+
+    [Fact]
+    public async Task Job_Refuses_AnAnonymousCaller()
+    {
+        using var factory = new VagaLumiApiFactory(VagaLumiApiFactory.UnreachableDatabase);
+        using var client = Client(factory);
+
+        using var response = await client.GetAsync(
+            new Uri("/jobs/backend-dev", UriKind.Relative),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    private async Task<(HttpStatusCode Status, JsonElement Body)> FindAsync(Guid reader, string slug)
+    {
+        using var factory = Host(reader);
+        using var client = Client(factory);
+
+        using var response = await client.GetAsync(
+            new Uri($"/jobs/{slug}", UriKind.Relative),
+            TestContext.Current.CancellationToken);
+
+        var text = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+        return (response.StatusCode, JsonDocument.Parse(text).RootElement.Clone());
+    }
+
     private static IEnumerable<string?> Slugs(JsonElement body) =>
         body.GetProperty("items").EnumerateArray()
             .Select(item => item.GetProperty("slug").GetString());
@@ -346,7 +506,8 @@ public sealed class JobEndpointsTests : IAsyncLifetime
         string slug,
         IReadOnlyList<string>? skills = null,
         JobSeniority? seniority = null,
-        DateTimeOffset? closedAt = null)
+        DateTimeOffset? closedAt = null,
+        string? description = null)
     {
         var job = Job.FromCatalog(
             new CatalogJob
@@ -356,6 +517,7 @@ public sealed class JobEndpointsTests : IAsyncLifetime
                 Skills = skills ?? [],
                 Seniority = seniority,
                 ClosedAt = closedAt,
+                DescriptionMarkdown = description,
             },
             Now);
 

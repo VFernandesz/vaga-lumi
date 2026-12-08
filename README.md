@@ -66,6 +66,7 @@ funcionalidades acima, não. O [`docs/PLAN.md`](docs/PLAN.md) acompanha as seis 
 | Perfil com skills e pesos, com sinônimos normalizados | pronto |
 | Cálculo da nota de compatibilidade, versionado e testado | pronto |
 | Tela de vagas ordenada pela nota, com filtros na URL | pronto |
+| Página da vaga com o anúncio sanitizado e o motivo da nota | pronto |
 | Acompanhar e ocultar uma vaga, com *outbox* para a Rebase | a fazer |
 
 As fases 0, 1 e 2 estão completas: dá para entrar, guardar o token, e o catálogo de vagas se
@@ -73,8 +74,9 @@ atualiza sozinho duas vezes ao dia, isolado por usuário. A Fase 3 está em anda
 skills com pesos já existe, grafias diferentes da mesma skill contam como uma (`.NET Core` e
 `dotnet` são a mesma coisa), e cada vaga já tem uma nota de 0 a 100 contra o seu perfil, recalculada
 quando o catálogo ou o perfil muda. A lista de vagas já mostra isso em tela, ordenada pela nota e
-com os filtros na URL — a busca pode ser salva nos favoritos ou compartilhada. Falta acompanhar e
-ocultar uma vaga, o pipeline e o currículo adaptado.
+com os filtros na URL — a busca pode ser salva nos favoritos ou compartilhada —, e a página de cada
+vaga abre o anúncio com a conta da nota à vista: cobertura das skills, ajuste por nível, ajuste por
+contrato. Falta acompanhar e ocultar uma vaga, o pipeline e o currículo adaptado.
 
 ## Como é construído
 
