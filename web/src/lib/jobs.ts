@@ -14,6 +14,7 @@
  */
 
 import { apiBaseUrl } from "@/lib/api";
+import { readInterest, type JobInterest } from "@/lib/interest";
 import { HIRING_MODELS, SENIORITIES } from "@/lib/profile";
 
 const TIMEOUT_MS = 4_000;
@@ -63,6 +64,14 @@ export type JobFilters = {
   hiringModel: string | null;
   /** One of `SITUATIONS`. Never null: a missing one means open, as the API's does. */
   situation: string;
+  /**
+   * Whether the jobs this reader hid are in the list.
+   *
+   * The one filter whose default removes something the reader did not name on
+   * this visit — they named it when they hid it. `?ocultas=1` brings them back,
+   * which is what keeps hiding a filter rather than a deletion.
+   */
+  includeHidden: boolean;
   page: number;
 };
 
@@ -72,6 +81,7 @@ export const DEFAULT_FILTERS: JobFilters = {
   seniority: null,
   hiringModel: null,
   situation: "abertas",
+  includeHidden: false,
   page: 1,
 };
 
@@ -94,6 +104,8 @@ export type Job = {
   publishedAt: string | null;
   /** Null for a job nobody has scored: no profile yet, or it arrived since. */
   match: JobMatch | null;
+  /** Never null: a job nobody decided anything about is two falses. */
+  interest: JobInterest;
 };
 
 export type JobPage = {
@@ -120,6 +132,7 @@ export function parseFilters(params: RawSearchParams): JobFilters {
     seniority: readFrom(LEVELS, single(params.nivel)),
     hiringModel: readFrom(CONTRACTS, single(params.contrato)),
     situation: readSituation(single(params.situacao)),
+    includeHidden: readFlag(single(params.ocultas)),
     page: readPageNumber(single(params.pagina)),
   };
 }
@@ -145,6 +158,10 @@ export function toApiQuery(filters: JobFilters): string {
   }
 
   query.set("status", apiStatus(filters.situation));
+
+  if (filters.includeHidden) {
+    query.set("includeHidden", "true");
+  }
 
   if (filters.page > 1) {
     query.set("page", String(filters.page));
@@ -184,6 +201,10 @@ export function toScreenQuery(filters: JobFilters, changes: Partial<JobFilters> 
 
   if (merged.situation !== DEFAULT_FILTERS.situation) {
     query.set("situacao", merged.situation);
+  }
+
+  if (merged.includeHidden) {
+    query.set("ocultas", "1");
   }
 
   if (page > 1) {
@@ -320,6 +341,14 @@ function readJob(entry: unknown): Job | null {
     }
   }
 
+  // Same reasoning as the score, and the stakes are a button: a card offering to
+  // follow a job the reader already follows is a wrong answer, not a missing one.
+  const interest = readInterest(row.interest);
+
+  if (interest === "unreadable") {
+    return null;
+  }
+
   return {
     slug: row.slug,
     title: row.title,
@@ -332,6 +361,7 @@ function readJob(entry: unknown): Job | null {
     status: typeof row.status === "string" ? row.status : "Open",
     publishedAt: text(row.publishedAt),
     match,
+    interest,
   };
 }
 
@@ -431,6 +461,23 @@ function readFrom(
   const match = known.find((entry) => entry.url === word || entry.value.toLowerCase() === word);
 
   return match?.value ?? null;
+}
+
+/**
+ * A flag in the screen's own URL: present and not an explicit no means yes.
+ *
+ * `?ocultas=1`, `?ocultas=true` and a bare `?ocultas` all mean the same thing,
+ * because all three are what somebody hand-editing a link would write. `0` and
+ * `false` mean no, so a link can also carry the default explicitly.
+ */
+function readFlag(value: string | undefined): boolean {
+  if (value === undefined) {
+    return false;
+  }
+
+  const word = value.trim().toLowerCase();
+
+  return word !== "0" && word !== "false" && word !== "nao" && word !== "não";
 }
 
 function readSituation(value: string | undefined): string {

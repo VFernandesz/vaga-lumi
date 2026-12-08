@@ -45,6 +45,9 @@ public sealed class JobEndpointsTests : IAsyncLifetime
         await context.JobMatches
             .IgnoreQueryFilters()
             .ExecuteDeleteAsync(TestContext.Current.CancellationToken);
+        await context.JobInterests
+            .IgnoreQueryFilters()
+            .ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         await context.Jobs.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
     }
 
@@ -182,6 +185,11 @@ public sealed class JobEndpointsTests : IAsyncLifetime
     [InlineData("?page=0")]
     [InlineData("?pageSize=0")]
     [InlineData("?pageSize=500")]
+
+    // A flag takes one of two words. "yes" is not one of them, and answering a page of results to
+    // it would leave the reader unable to tell whether the hidden jobs are in front of them.
+    [InlineData("?includeHidden=yes")]
+    [InlineData("?includeHidden=1")]
     public async Task Jobs_Refuse_AQueryStringTheyCannotActOn(string query)
     {
         var reader = await SeedUserAsync();
@@ -206,6 +214,7 @@ public sealed class JobEndpointsTests : IAsyncLifetime
     [InlineData("?contract=")]
     [InlineData("?status=")]
     [InlineData("?skill=&level=&contract=")]
+    [InlineData("?includeHidden=")]
     public async Task Jobs_Treat_AnEmptyFilterAsNoFilter(string query)
     {
         var reader = await SeedUserAsync();
@@ -420,6 +429,247 @@ public sealed class JobEndpointsTests : IAsyncLifetime
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Jobs_Send_TheReadersOwnDecision()
+    {
+        var reader = await SeedUserAsync();
+        await SeedJobAsync("followed");
+        await SeedJobAsync("untouched");
+
+        await DecideAsync(reader, "followed", HttpMethod.Put, "tracking");
+
+        var items = (await ListAsync(reader, ""))
+            .GetProperty("items").EnumerateArray()
+            .ToDictionary(item => item.GetProperty("slug").GetString()!);
+
+        Assert.True(items["followed"].GetProperty("interest").GetProperty("tracked").GetBoolean());
+        Assert.False(items["untouched"].GetProperty("interest").GetProperty("tracked").GetBoolean());
+
+        // Never null and never absent, so a card has one shape to read whatever the reader has
+        // decided — including nothing.
+        Assert.Equal(
+            JsonValueKind.Null,
+            items["untouched"].GetProperty("interest").GetProperty("trackedAt").ValueKind);
+    }
+
+    [Fact]
+    public async Task Jobs_Leave_OutAHiddenJob_AndTakeItBackOnRequest()
+    {
+        var reader = await SeedUserAsync();
+        await SeedJobAsync("kept");
+        await SeedJobAsync("hidden");
+
+        await DecideAsync(reader, "hidden", HttpMethod.Put, "hidden");
+
+        Assert.Equal(["kept"], Slugs(await ListAsync(reader, "")));
+        Assert.Equal(2, (await ListAsync(reader, "?includeHidden=true")).GetProperty("total").GetInt32());
+    }
+
+    /// <summary>
+    /// Hiding takes a job out of the list, which is where it was in the way. A link in a message or
+    /// an open tab keeps working, and the page is where unhiding is offered.
+    /// </summary>
+    [Fact]
+    public async Task Job_Stays_ReadableAfterBeingHidden()
+    {
+        var reader = await SeedUserAsync();
+        await SeedJobAsync("hidden");
+
+        await DecideAsync(reader, "hidden", HttpMethod.Put, "hidden");
+
+        var (status, body) = await FindAsync(reader, "hidden");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.True(body.GetProperty("interest").GetProperty("hidden").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData("tracking", "tracked")]
+    [InlineData("hidden", "hidden")]
+    public async Task ADecision_Is_MadeByPutAndUndoneByDelete(string resource, string field)
+    {
+        var reader = await SeedUserAsync();
+        await SeedJobAsync("a");
+
+        var (made, afterPut) = await DecideAsync(reader, "a", HttpMethod.Put, resource);
+        var (undone, afterDelete) = await DecideAsync(reader, "a", HttpMethod.Delete, resource);
+
+        Assert.Equal(HttpStatusCode.OK, made);
+        Assert.True(afterPut.GetProperty(field).GetBoolean());
+
+        Assert.Equal(HttpStatusCode.OK, undone);
+        Assert.False(afterDelete.GetProperty(field).GetBoolean());
+    }
+
+    /// <summary>
+    /// Idempotent, which is what lets a double click and a retried request be the same thing: the
+    /// second call answers the same state and the same status.
+    /// </summary>
+    /// <remarks>
+    /// Compared as raw text on purpose, and that is what caught the one thing this route could
+    /// still have got wrong: the first answer came from the row in memory and the second from the
+    /// row read back, so a timestamp with more precision than <c>timestamptz</c> keeps made the two
+    /// differ in their last three digits. Asserting on the parsed booleans would have passed.
+    /// </remarks>
+    [Theory]
+    [InlineData("tracking")]
+    [InlineData("hidden")]
+    public async Task Repeating_ADecision_Answers_TheSame(string resource)
+    {
+        var reader = await SeedUserAsync();
+        await SeedJobAsync("a");
+
+        var (first, firstBody) = await DecideAsync(reader, "a", HttpMethod.Put, resource);
+        var (second, secondBody) = await DecideAsync(reader, "a", HttpMethod.Put, resource);
+
+        Assert.Equal(first, second);
+        Assert.Equal(firstBody.GetRawText(), secondBody.GetRawText());
+    }
+
+    /// <summary>
+    /// Every one of the four is state-changing, and without the filter each is reachable from
+    /// another origin with the session cookie the browser attaches on its own — which here means
+    /// somebody else's page hiding jobs from this reader's list. <c>docs/adr/0007</c>: a JSON
+    /// endpoint needs the explicit filter, because <c>UseAntiforgery</c> alone enforces nothing.
+    /// </summary>
+    [Fact]
+    public async Task TheDecisionRoutes_Refuse_ACallerWithNoAntiforgeryToken()
+    {
+        var reader = await SeedUserAsync();
+        await SeedJobAsync("a");
+
+        using var factory = Host(reader);
+        using var client = Client(factory);
+
+        foreach (var resource in new[] { "tracking", "hidden" })
+        {
+            foreach (var method in new[] { HttpMethod.Put, HttpMethod.Delete })
+            {
+                using var request = new HttpRequestMessage(
+                    method,
+                    new Uri($"/jobs/a/{resource}", UriKind.Relative));
+                using var response = await client.SendAsync(
+                    request,
+                    TestContext.Current.CancellationToken);
+
+                Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            }
+        }
+
+        // And nothing was written by any of them.
+        using var context = Context(reader);
+        Assert.Empty(await context.JobInterests.ToListAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task TheDecisionRoutes_Refuse_AnAnonymousCaller()
+    {
+        using var factory = new VagaLumiApiFactory(VagaLumiApiFactory.UnreachableDatabase);
+        using var client = Client(factory);
+
+        using var request = new HttpRequestMessage(
+            HttpMethod.Put,
+            new Uri("/jobs/a/hidden", UriKind.Relative));
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    /// <summary>
+    /// A well-formed slug the catalogue does not have is a 404 rather than a silent success: a typo
+    /// must not look like a decision recorded.
+    /// </summary>
+    [Fact]
+    public async Task ADecision_About_ASlugNobodyHas_IsNotFound()
+    {
+        var reader = await SeedUserAsync();
+        await SeedJobAsync("a");
+
+        var (status, _) = await DecideAsync(reader, "b", HttpMethod.Put, "hidden");
+
+        Assert.Equal(HttpStatusCode.NotFound, status);
+    }
+
+    [Fact]
+    public async Task ADecision_Refuses_ASlugLongerThanOneCanBe()
+    {
+        var reader = await SeedUserAsync();
+
+        var (status, _) = await DecideAsync(
+            reader,
+            new string('a', Job.SlugMaxLength + 1),
+            HttpMethod.Put,
+            "hidden");
+
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+    }
+
+    /// <summary>
+    /// Security rule 3 over HTTP on the write path: what Alice hid is still in Bob's list, and
+    /// Bob's own decision about the same job is his.
+    /// </summary>
+    [Fact]
+    public async Task OneReadersDecision_Is_InvisibleToAnother()
+    {
+        var alice = await SeedUserAsync();
+        var bob = await SeedUserAsync();
+        await SeedJobAsync("shared");
+
+        await DecideAsync(alice, "shared", HttpMethod.Put, "hidden");
+
+        var item = (await ListAsync(bob, "")).GetProperty("items").EnumerateArray().Single();
+
+        Assert.Equal("shared", item.GetProperty("slug").GetString());
+        Assert.False(item.GetProperty("interest").GetProperty("hidden").GetBoolean());
+    }
+
+    /// <summary>
+    /// One decision through HTTP, with the antiforgery pair a real page holds by the time it acts.
+    /// </summary>
+    private async Task<(HttpStatusCode Status, JsonElement Interest)> DecideAsync(
+        Guid reader,
+        string slug,
+        HttpMethod method,
+        string resource)
+    {
+        using var factory = Host(reader);
+        using var client = await SignedInClientAsync(factory);
+
+        using var request = new HttpRequestMessage(
+            method,
+            new Uri($"/jobs/{slug}/{resource}", UriKind.Relative));
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        var text = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+        return (
+            response.StatusCode,
+            text.Length == 0 ? default : JsonDocument.Parse(text).RootElement.Clone());
+    }
+
+    /// <summary>
+    /// A client holding a matching antiforgery pair: the cookie rides on the handler, the request
+    /// token goes in the header the filter reads.
+    /// </summary>
+    private static async Task<HttpClient> SignedInClientAsync(VagaLumiApiFactory factory)
+    {
+        var client = Client(factory);
+
+        using var issued = await client.GetAsync(
+            new Uri("/auth/antiforgery", UriKind.Relative),
+            TestContext.Current.CancellationToken);
+
+        issued.EnsureSuccessStatusCode();
+
+        var body = await issued.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+        client.DefaultRequestHeaders.Add(
+            "X-CSRF-TOKEN",
+            JsonDocument.Parse(body).RootElement.GetProperty("token").GetString());
+
+        return client;
     }
 
     private async Task<(HttpStatusCode Status, JsonElement Body)> FindAsync(Guid reader, string slug)

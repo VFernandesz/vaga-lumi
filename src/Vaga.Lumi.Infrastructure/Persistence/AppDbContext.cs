@@ -5,6 +5,7 @@ using Vaga.Lumi.Domain;
 using Vaga.Lumi.Domain.Auditing;
 using Vaga.Lumi.Domain.Catalog;
 using Vaga.Lumi.Domain.Credentials;
+using Vaga.Lumi.Domain.Interests;
 using Vaga.Lumi.Domain.Matching;
 using Vaga.Lumi.Domain.Profiles;
 using Vaga.Lumi.Domain.Users;
@@ -82,6 +83,12 @@ public sealed class AppDbContext : DbContext
     /// <see cref="Job"/> it points at: the catalogue is shared, the score is not.
     /// </summary>
     public DbSet<JobMatch> JobMatches => Set<JobMatch>();
+
+    /// <summary>
+    /// What each person has decided about a job: following it, hiding it, or neither any more.
+    /// Personal, so the owner filter applies.
+    /// </summary>
+    public DbSet<JobInterest> JobInterests => Set<JobInterest>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

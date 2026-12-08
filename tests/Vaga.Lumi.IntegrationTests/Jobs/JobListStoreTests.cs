@@ -2,10 +2,12 @@ using Microsoft.EntityFrameworkCore;
 using Vaga.Lumi.Application.Jobs;
 using Vaga.Lumi.Application.Matching;
 using Vaga.Lumi.Domain.Catalog;
+using Vaga.Lumi.Domain.Interests;
 using Vaga.Lumi.Domain.Matching;
 using Vaga.Lumi.Domain.Skills;
 using Vaga.Lumi.Domain.Users;
 using Vaga.Lumi.Infrastructure.Persistence;
+using Vaga.Lumi.IntegrationTests.Persistence;
 
 namespace Vaga.Lumi.IntegrationTests.Jobs;
 
@@ -312,6 +314,102 @@ public sealed class JobListStoreTests : IAsyncLifetime
         Assert.Equal(2, page.PageSize);
     }
 
+    /// <summary>
+    /// The one filter that drops a job the reader did not name on this request. They named it when
+    /// they hid it.
+    /// </summary>
+    [Fact]
+    public async Task List_Leaves_OutAHiddenJob()
+    {
+        var reader = await SeedUserAsync();
+        await SeedJobAsync("kept");
+        await SeedJobAsync("hidden");
+        await DecideAsync(reader, "hidden", JobInterestAction.Hide);
+
+        var page = await ListAsync(reader, new JobListQuery());
+
+        Assert.Equal(["kept"], page.Items.Select(item => item.Slug));
+        Assert.Equal(1, page.Total);
+    }
+
+    /// <summary>
+    /// Hiding is a filter, not a deletion. Asking for them brings them back, which is what keeps
+    /// the catalogue from being a place where things disappear.
+    /// </summary>
+    [Fact]
+    public async Task List_Brings_AHiddenJobBackOnRequest()
+    {
+        var reader = await SeedUserAsync();
+        await SeedJobAsync("kept");
+        await SeedJobAsync("hidden");
+        await DecideAsync(reader, "hidden", JobInterestAction.Hide);
+
+        var page = await ListAsync(reader, new JobListQuery { IncludeHidden = true });
+
+        Assert.Equal(2, page.Total);
+        Assert.Contains(page.Items, item => item.Slug == "hidden" && item.Interest.Hidden);
+    }
+
+    /// <summary>
+    /// An emptied row is not a hidden job. The filter reads the flag, never the existence of the
+    /// row — unhiding would otherwise hide the job for good.
+    /// </summary>
+    [Fact]
+    public async Task List_Keeps_AJobWhoseHidingWasUndone()
+    {
+        var reader = await SeedUserAsync();
+        await SeedJobAsync("a");
+        await DecideAsync(reader, "a", JobInterestAction.Hide);
+        await DecideAsync(reader, "a", JobInterestAction.Unhide);
+
+        var page = await ListAsync(reader, new JobListQuery());
+
+        Assert.Equal(["a"], page.Items.Select(item => item.Slug));
+    }
+
+    [Fact]
+    public async Task List_Shows_TheReadersOwnDecision()
+    {
+        var reader = await SeedUserAsync();
+        await SeedJobAsync("followed");
+        await SeedJobAsync("untouched");
+        await DecideAsync(reader, "followed", JobInterestAction.Track);
+
+        var page = await ListAsync(reader, new JobListQuery());
+        var items = page.Items.ToDictionary(item => item.Slug);
+
+        Assert.True(items["followed"].Interest.Tracked);
+        Assert.Equal(Now, items["followed"].Interest.TrackedAt);
+
+        // Not null: a job nobody has decided anything about has no row, and the projection turns
+        // that into two falses so three screens do not each have to handle an absence.
+        Assert.False(items["untouched"].Interest.Tracked);
+        Assert.False(items["untouched"].Interest.Hidden);
+        Assert.Equal("untouched", items["untouched"].Interest.Slug);
+    }
+
+    /// <summary>
+    /// Security rule 3 on the second join, and the failure that would matter most: a job Alice hid
+    /// disappearing from Bob's list. The filter has to land inside the join for this to hold.
+    /// </summary>
+    [Fact]
+    public async Task List_Keeps_AJobSomebodyElseHid()
+    {
+        var alice = await SeedUserAsync();
+        var bob = await SeedUserAsync();
+        await SeedJobAsync("shared");
+
+        await DecideAsync(alice, "shared", JobInterestAction.Hide);
+        await DecideAsync(alice, "shared", JobInterestAction.Track);
+
+        var asBob = await ListAsync(bob, new JobListQuery());
+        var item = Assert.Single(asBob.Items);
+
+        Assert.Equal("shared", item.Slug);
+        Assert.False(item.Interest.Hidden);
+        Assert.False(item.Interest.Tracked);
+    }
+
     [Fact]
     public async Task List_Refuses_ANullQuery()
     {
@@ -329,6 +427,16 @@ public sealed class JobListStoreTests : IAsyncLifetime
 
         return await new JobListStore(context)
             .ListAsync(query, TestContext.Current.CancellationToken);
+    }
+
+    private async Task DecideAsync(Guid user, string slug, JobInterestAction action)
+    {
+        using var context = CreateContext(user);
+
+        var applied = await new JobInterestStore(context, new FakeTimeProvider(Now))
+            .ApplyAsync(slug, action, TestContext.Current.CancellationToken);
+
+        Assert.NotNull(applied);
     }
 
     private async Task ScoreAsync(Guid user, Guid job, int value)

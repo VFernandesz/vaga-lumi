@@ -101,6 +101,17 @@ public sealed record JobListQuery
     /// <summary>Null for every status.</summary>
     public JobStatus? Status { get; init; }
 
+    /// <summary>
+    /// Whether to include the jobs this reader has hidden.
+    /// </summary>
+    /// <remarks>
+    /// False by default, which is the one filter here that removes a job the reader did not ask to
+    /// remove on this visit — they asked once, by hiding it. It is still a filter and not a
+    /// deletion: <c>?ocultas=1</c> brings them back, and the screen says how many there are, so
+    /// hiding never becomes a way for the catalogue to lose things quietly.
+    /// </remarks>
+    public bool IncludeHidden { get; init; }
+
     /// <summary>How many rows to skip. Derived, so no caller computes it from the page twice.</summary>
     public int Skip => (Page - 1) * PageSize;
 }

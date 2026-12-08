@@ -65,15 +65,15 @@ closes a project cycle. The tests cover what MSBuild cannot see, such as `Api �
 
 | Project | Today | Planned |
 | --- | --- | --- |
-| `Vaga.Lumi.Domain` | `User`, `UserSession`, `ProviderCredential`, `ProviderToken`, `AuditLog`, `Job`, `SyncRun`, `CatalogJob`, `Profile`, `ProfileSkill`, `SkillKey`, `SkillVocabulary`, `IUserOwned`, `JobScorer`, `MatchScore`, `JobMatch` | `Application`, pipeline rules |
-| `Vaga.Lumi.Application` | the ports (`ICurrentUser`, `IRebaseCatalog`, `ICatalogSource`, `ISyncLock`, `ICatalogSyncTargets`, `IMarkdownSanitizer`, `IProfileStore`, `IJobMatchStore`, …), the `CatalogSynchronizer` and `JobMatcher` use cases and `SyncSchedule` | more use cases, DTOs, FluentValidation validators |
-| `Vaga.Lumi.Infrastructure` | `AppDbContext` with `UserId` scoping, seven migrations, the masking log set-up, the Rebase clients with Polly and the shared call budget, the catalogue, profile and match stores, the scheduled sync with its advisory lock and the recalculation that follows it, the advert sanitiser | `IFileStorage`, `IChatClient` adapters |
-| `Vaga.Lumi.Api` | GitHub OAuth with a server-side session, antiforgery, `/me/credentials/rebase`, `/me/profile`, health probes, `ProblemDetails`, forwarded headers, OpenAPI | `/jobs`, `/applications`, rate limiting |
+| `Vaga.Lumi.Domain` | `User`, `UserSession`, `ProviderCredential`, `ProviderToken`, `AuditLog`, `Job`, `SyncRun`, `CatalogJob`, `Profile`, `ProfileSkill`, `SkillKey`, `SkillVocabulary`, `IUserOwned`, `JobScorer`, `MatchScore`, `JobMatch`, `JobInterest` | `Application`, pipeline rules |
+| `Vaga.Lumi.Application` | the ports (`ICurrentUser`, `IRebaseCatalog`, `ICatalogSource`, `ISyncLock`, `ICatalogSyncTargets`, `IMarkdownSanitizer`, `IProfileStore`, `IJobMatchStore`, `IJobListStore`, `IJobDetailStore`, `IJobInterestStore`, …), the `CatalogSynchronizer`, `JobMatcher` and `JobReader` use cases and `SyncSchedule` | more use cases, DTOs, FluentValidation validators |
+| `Vaga.Lumi.Infrastructure` | `AppDbContext` with `UserId` scoping, nine migrations, the masking log set-up, the Rebase clients with Polly and the shared call budget, the catalogue, profile, match, job list, job detail and job interest stores, the scheduled sync with its advisory lock and the recalculation that follows it, the advert sanitiser | `IFileStorage`, `IChatClient` adapters |
+| `Vaga.Lumi.Api` | GitHub OAuth with a server-side session, antiforgery, `/me/credentials/rebase`, `/me/profile`, `/jobs`, `/jobs/{slug}` and the four decision routes, health probes, `ProblemDetails`, forwarded headers, OpenAPI | `/applications`, rate limiting |
 | `Vaga.Lumi.Worker` | host that composes the infrastructure, the twice-daily catalogue sync and the recalculation after it | PDF generation |
-| `tests/…UnitTests` | domain entities, `ProviderToken`, the catalogue query and result types, the sync schedule, the skill vocabulary, the profile, the match score and the recalculation | pipeline rules |
+| `tests/…UnitTests` | domain entities, `ProviderToken`, the catalogue query and result types, the sync schedule, the skill vocabulary, the profile, the match score and the recalculation, `JobInterest`, `JobReader` | pipeline rules |
 | `tests/…IntegrationTests` | health probes, auth, user scoping and BOLA against PostgreSQL via Testcontainers, the Rebase clients and whole sync rounds against WireMock | grows with the endpoints |
 | `tests/…ArchitectureTests` | 6 layer rules | grows with the layers |
-| `web/` | App Router shell, server-side health call, CSP nonce, the settings and profile screens | job list, filters, kanban, shadcn/ui |
+| `web/` | App Router shell, server-side health call, CSP nonce, the settings and profile screens, the job list with its filters, the job page with the sanitised advert, and the follow/hide buttons | kanban, shadcn/ui |
 
 ## Runtime topology
 
@@ -625,6 +625,43 @@ total was clamped into 0–100. `JobScorer.RequirementsOf` is public so the skil
 the ones the number was computed from rather than a second opinion about them.
 
 Reasons and alternatives are in [adr/0019](adr/0019-the-job-page.md).
+
+## Following and hiding a job
+
+The catalogue is shared and a decision about a job is not. The provider's own hidden flag arrives
+with every sync round and `Job.FromCatalog` drops it: it belongs to whichever account's token paid
+for the round, and the row it describes is read by everyone on the instance.
+
+| Piece | Where | What it decides |
+| --- | --- | --- |
+| The entity | `JobInterest` | two independent flags, their timestamps, and an idempotent `Apply` |
+| The write | `IJobInterestStore` / `JobInterestStore` | resolve the slug, find or create the row, apply |
+| The routes | `PUT`/`DELETE /jobs/{slug}/tracking` and `/hidden` | no body; the state is the method and the URL |
+| The screens | `web/src/app/_components/job-actions.tsx` | the one client component in the job screens |
+
+`JobInterest` implements `IUserOwned`, which is all it takes to pick up the global query filter and
+the write-side ownership guard; `UserScopingModelTests` fails over an entity that claims the
+interface without the filter. Two booleans rather than one state: following is "come back to this",
+hiding is "stop showing me this", and a job can be both.
+
+The row survives being emptied — it is where the pipeline card and the outbox's delivery state will
+hang — but an undo never *creates* one, so clearing a flag nobody set writes nothing.
+
+Every route is idempotent and carries `AddEndpointFilter<AntiforgeryFilter>()`, registered by one
+helper rather than four times over, because four registrations are four places for that filter to be
+forgotten. They answer the resulting state, not 204, so a screen that has just acted knows what to
+draw. The shape matches the provider's `PUT`/`DELETE` on `/eu/vagas/{slug}` and `/eu/ocultas/{slug}`
+one for one, which is what will let the outbox forward one call per call.
+
+Hiding filters the list and nothing else: `IncludeHidden` defaults to false, `?ocultas=1` on the
+screen and `?includeHidden=true` on the API bring them back, and the job's own page stays readable
+because that is where unhiding is offered. The filter tests the flag, never the existence of the
+row — reading "has a row" as hidden would make unhiding hide the job for good.
+
+`JobInterestState` is the one shape the cards, the page and all four routes use; a job with no row
+projects to two falses. Nothing is forwarded to the provider yet.
+
+Reasons and alternatives are in [adr/0020](adr/0020-following-and-hiding-a-job.md).
 
 ## The audit trail
 

@@ -82,6 +82,7 @@ public static class DependencyInjection
         services.AddScoped<IJobMatchStore, JobMatchStore>();
         services.AddScoped<IJobListStore, JobListStore>();
         services.AddScoped<IJobDetailStore, JobDetailStore>();
+        services.AddScoped<IJobInterestStore, JobInterestStore>();
         services.AddScoped<ISyncRunStore, SyncRunStore>();
         services.AddScoped<ICatalogSource, CurrentUserCatalogSource>();
         services.AddScoped<ICatalogSyncTargets, CatalogSyncTargets>();

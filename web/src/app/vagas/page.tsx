@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { cookies } from "next/headers";
 import Link from "next/link";
 
+import { JobActions } from "@/app/_components/job-actions";
 import { JobFilters } from "@/app/_components/job-filters";
 import {
   CONTRACTS,
@@ -149,6 +150,12 @@ function Card({ job }: { job: Job }) {
       {job.status !== "Open" ? (
         <p className="text-xs font-medium text-slate-500">Esta vaga não está mais aberta.</p>
       ) : null}
+      {job.interest.hidden ? (
+        <p className="text-xs font-medium text-slate-500">
+          Você ocultou esta vaga — ela só aparece com &ldquo;incluir ocultas&rdquo; marcado.
+        </p>
+      ) : null}
+      <JobActions slug={job.slug} interest={job.interest} leavesTheList />
     </li>
   );
 }
@@ -279,8 +286,9 @@ async function Filtered({ searchParams }: { searchParams: SearchParams }) {
         <JobFilters filters={filters} />
         <p className="text-sm text-slate-600">
           A nota ordena a lista e nunca esconde uma vaga: filtrar por nota mínima é uma escolha
-          sua, e as vagas sem nota ficam no fim. Os filtros ficam na URL, então esta busca pode ser
-          salva nos favoritos ou compartilhada.
+          sua, e as vagas sem nota ficam no fim. Vagas ocultadas por você saem da lista, mas não do
+          catálogo — marque &ldquo;incluir ocultas&rdquo; para revê-las. Os filtros ficam na URL,
+          então esta busca pode ser salva nos favoritos ou compartilhada.
         </p>
       </section>
 

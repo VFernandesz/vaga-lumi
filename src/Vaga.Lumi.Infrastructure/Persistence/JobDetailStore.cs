@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Vaga.Lumi.Application.Abstractions;
+using Vaga.Lumi.Application.Interests;
 using Vaga.Lumi.Application.Jobs;
 using Vaga.Lumi.Domain.Catalog;
+using Vaga.Lumi.Domain.Interests;
 using Vaga.Lumi.Domain.Matching;
 
 namespace Vaga.Lumi.Infrastructure.Persistence;
@@ -44,14 +46,16 @@ internal sealed class JobDetailStore : IJobDetailStore
             where job.Slug == slug
             join match in _context.JobMatches on job.Id equals match.JobId into scored
             from match in scored.DefaultIfEmpty()
-            select new Row { Job = job, Match = match })
+            join interest in _context.JobInterests on job.Id equals interest.JobId into decided
+            from interest in decided.DefaultIfEmpty()
+            select new Row { Job = job, Match = match, Interest = interest })
             .SingleOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        return row is null ? null : Describe(row.Job, row.Match);
+        return row is null ? null : Describe(row.Job, row.Match, row.Interest);
     }
 
-    private static JobDetail Describe(Job job, JobMatch? match) => new()
+    private static JobDetail Describe(Job job, JobMatch? match, JobInterest? interest) => new()
     {
         Slug = job.Slug,
         Title = job.Title,
@@ -77,6 +81,13 @@ internal sealed class JobDetailStore : IJobDetailStore
         // Untrusted, and deliberately handed on as it was stored: JobReader sanitises.
         DescriptionMarkdown = job.DescriptionMarkdown,
         Match = match is null ? null : Describe(match),
+
+        // A hidden job is still readable by its URL. Hiding takes it out of the list, which is
+        // where it got in the way; a link in a message or an open tab has to keep working, and the
+        // page is where unhiding it is offered.
+        Interest = interest is null
+            ? JobInterestState.None(job.Slug)
+            : JobInterestState.Of(job.Slug, interest),
     };
 
     private static MatchDetail Describe(JobMatch match) => new()
@@ -94,11 +105,15 @@ internal sealed class JobDetailStore : IJobDetailStore
 
     private static JobSkill Describe(ScoredSkill skill) => new(skill.Name, skill.Importance);
 
-    /// <summary>A job and this reader's score for it, which may be absent.</summary>
+    /// <summary>
+    /// A job with this reader's score and decision beside it, either of which may be absent.
+    /// </summary>
     private sealed class Row
     {
         public required Job Job { get; init; }
 
         public JobMatch? Match { get; init; }
+
+        public JobInterest? Interest { get; init; }
     }
 }

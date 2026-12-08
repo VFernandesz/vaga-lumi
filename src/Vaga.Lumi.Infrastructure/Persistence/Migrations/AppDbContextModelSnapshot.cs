@@ -245,6 +245,52 @@ namespace Vaga.Lumi.Infrastructure.Persistence.Migrations
                     b.ToTable("ProviderCredentials");
                 });
 
+            modelBuilder.Entity("Vaga.Lumi.Domain.Interests.JobInterest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("Hidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset?>("HiddenAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Tracked")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset?>("TrackedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JobId");
+
+                    b.HasIndex("UserId", "Hidden")
+                        .HasFilter("\"Hidden\"");
+
+                    b.HasIndex("UserId", "JobId")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "Tracked")
+                        .HasFilter("\"Tracked\"");
+
+                    b.ToTable("JobInterests");
+                });
+
             modelBuilder.Entity("Vaga.Lumi.Domain.Matching.JobMatch", b =>
                 {
                     b.Property<Guid>("Id")
@@ -398,6 +444,15 @@ namespace Vaga.Lumi.Infrastructure.Persistence.Migrations
                     b.HasOne("Vaga.Lumi.Domain.Users.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Vaga.Lumi.Domain.Interests.JobInterest", b =>
+                {
+                    b.HasOne("Vaga.Lumi.Domain.Catalog.Job", null)
+                        .WithMany()
+                        .HasForeignKey("JobId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

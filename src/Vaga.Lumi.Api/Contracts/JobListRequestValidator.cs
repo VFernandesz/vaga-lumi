@@ -61,6 +61,11 @@ internal sealed class JobListRequestValidator : AbstractValidator<JobListRequest
             .Must(JobWire.IsStatusWord)
             .When(request => !string.IsNullOrWhiteSpace(request.Status))
             .WithMessage($"'{{PropertyValue}}' is not a status. Try one of: {Statuses}.");
+
+        RuleFor(request => request.IncludeHidden)
+            .Must(JobWire.IsFlagWord)
+            .When(request => !string.IsNullOrWhiteSpace(request.IncludeHidden))
+            .WithMessage($"'{{PropertyValue}}' is not true or false.");
     }
 
     private static string Seniorities { get; } = Words<JobSeniority>();

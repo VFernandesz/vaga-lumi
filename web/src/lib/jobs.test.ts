@@ -31,6 +31,7 @@ const ROW = {
     matched: ["C#", "PostgreSQL"],
     missing: ["Kubernetes"],
   },
+  interest: { tracked: false, trackedAt: null, hidden: false, hiddenAt: null },
 };
 
 const PAGE = { items: [ROW], total: 1, page: 1, pageSize: 20 };
@@ -52,6 +53,7 @@ describe("parseFilters", () => {
         nivel: "pleno",
         contrato: "pj",
         situacao: "todas",
+        ocultas: "1",
         pagina: "3",
       }),
     ).toEqual({
@@ -60,6 +62,7 @@ describe("parseFilters", () => {
       seniority: "Mid",
       hiringModel: "Pj",
       situation: "todas",
+      includeHidden: true,
       page: 3,
     });
   });
@@ -147,6 +150,30 @@ describe("toApiQuery", () => {
     // `minScore=0` keeps unscored jobs out, which is not the same as no filter.
     expect(toApiQuery(filters({ minScore: 0 }))).toBe("minScore=0&status=open");
   });
+
+  it("asks for the hidden jobs only when the screen does", () => {
+    expect(toApiQuery(filters({ includeHidden: true }))).toBe("status=open&includeHidden=true");
+    expect(toApiQuery(filters({ includeHidden: false }))).toBe("status=open");
+  });
+});
+
+describe("parseFilters, on the hidden jobs", () => {
+  /**
+   * All three are what somebody hand-editing a link would write, and a bare
+   * `?ocultas` is what a form would send for a checkbox with no value.
+   */
+  it.each(["1", "true", "sim", ""])("reads ?ocultas=%s as yes", (value) => {
+    expect(parseFilters({ ocultas: value }).includeHidden).toBe(true);
+  });
+
+  /** So a link can also carry the default explicitly. */
+  it.each(["0", "false", "nao", "não", "FALSE"])("reads ?ocultas=%s as no", (value) => {
+    expect(parseFilters({ ocultas: value }).includeHidden).toBe(false);
+  });
+
+  it("leaves them out when the URL says nothing", () => {
+    expect(parseFilters({}).includeHidden).toBe(false);
+  });
 });
 
 describe("toScreenQuery", () => {
@@ -154,6 +181,10 @@ describe("toScreenQuery", () => {
     expect(
       toScreenQuery(filters({ minScore: 70, skill: "dotnet", seniority: "Mid", page: 1 })),
     ).toBe("/vagas?nota=70&skill=dotnet&nivel=pleno");
+  });
+
+  it("carries the hidden jobs in the screen's own word", () => {
+    expect(toScreenQuery(filters({ includeHidden: true }))).toBe("/vagas?ocultas=1");
   });
 
   it("writes a bare path when nothing is filtered", () => {
@@ -219,6 +250,45 @@ describe("pageCount", () => {
   });
 });
 
+describe("readPage, on a decision", () => {
+  it("reads the decision beside each job", () => {
+    const page = readPage({
+      items: [
+        {
+          ...ROW,
+          interest: {
+            tracked: true,
+            trackedAt: "2026-12-08T12:00:00+00:00",
+            hidden: false,
+            hiddenAt: null,
+          },
+        },
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+    });
+
+    expect(page?.items[0]?.interest).toEqual({
+      tracked: true,
+      trackedAt: "2026-12-08T12:00:00+00:00",
+      hidden: false,
+      hiddenAt: null,
+    });
+  });
+
+  /**
+   * The same rule the score follows: a decision that is there but unreadable
+   * fails the page, because a card offering to follow a job already followed is
+   * a wrong answer rather than a missing one.
+   */
+  it("refuses the whole page for a decision it cannot read", () => {
+    expect(
+      readPage({ items: [{ ...ROW, interest: "yes" }], total: 1, page: 1, pageSize: 20 }),
+    ).toBeNull();
+  });
+});
+
 describe("readPage", () => {
   it("reads a page the API answered with", () => {
     expect(readPage(PAGE)).toEqual(PAGE);
@@ -244,6 +314,7 @@ describe("readPage", () => {
             status: "Open",
             publishedAt: null,
             match: null,
+            interest: { tracked: false, trackedAt: null, hidden: false, hiddenAt: null },
           },
         ],
         total: 1,

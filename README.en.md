@@ -66,7 +66,8 @@ the features listed above are not. [`docs/PLAN.md`](docs/PLAN.md) tracks the six
 | The match score, versioned and tested | done |
 | Job list ordered by score, with filters in the URL | done |
 | Job page with the sanitised advert and the score's reason | done |
-| Following and hiding a job, with an outbox to Rebase | to do |
+| Following and hiding a job, recorded per user | done |
+| An outbox that carries that decision to Rebase | to do |
 
 Phases 0, 1 and 2 are complete: you can sign in, store the token, and the job catalogue keeps
 itself current twice a day, scoped per user. Phase 3 is under way — the profile with weighted
@@ -75,8 +76,10 @@ thing), and every job now carries a 0–100 score against your profile, recomput
 catalogue or the profile changes. The job list now shows it on screen, ordered by score and with
 the filters in the URL, so a search can be bookmarked or shared, and each job's own page opens the
 advert with the score's arithmetic beside it: skill coverage, the seniority adjustment, the contract
-adjustment. What is still missing is following and hiding a job, the pipeline and the tailored
-resume.
+adjustment. You can follow a job and hide the ones you are done with: hiding takes a job out of the
+list, not out of the catalogue — its URL keeps working, and that page is where it comes back — and
+the decision is yours, invisible to every other account on the instance. What is still missing is
+carrying that decision to Rebase, the pipeline and the tailored resume.
 
 ## How it is built
 
