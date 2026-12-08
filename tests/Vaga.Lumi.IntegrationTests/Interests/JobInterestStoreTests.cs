@@ -56,15 +56,17 @@ public sealed class JobInterestStoreTests : IAsyncLifetime
         var reader = await SeedUserAsync();
         await SeedJobAsync("a");
 
-        var applied = await ApplyAsync(reader, "a", JobInterestAction.Track);
+        // IsType rather than NotNull: it returns the value, so the assertions below read a
+        // non-nullable struct. NotNull narrows for the compiler but not for CodeQL.
+        var applied = Assert.IsType<JobInterestApplied>(
+            await ApplyAsync(reader, "a", JobInterestAction.Track));
 
-        Assert.NotNull(applied);
-        Assert.True(applied.Value.Changed);
-        Assert.Equal("a", applied.Value.State.Slug);
-        Assert.True(applied.Value.State.Tracked);
-        Assert.Equal(Now, applied.Value.State.TrackedAt);
-        Assert.False(applied.Value.State.Hidden);
-        Assert.Null(applied.Value.State.HiddenAt);
+        Assert.True(applied.Changed);
+        Assert.Equal("a", applied.State.Slug);
+        Assert.True(applied.State.Tracked);
+        Assert.Equal(Now, applied.State.TrackedAt);
+        Assert.False(applied.State.Hidden);
+        Assert.Null(applied.State.HiddenAt);
     }
 
     [Fact]
@@ -73,13 +75,13 @@ public sealed class JobInterestStoreTests : IAsyncLifetime
         var reader = await SeedUserAsync();
         await SeedJobAsync("a");
 
-        var applied = await ApplyAsync(reader, "a", JobInterestAction.Hide);
+        var applied = Assert.IsType<JobInterestApplied>(
+            await ApplyAsync(reader, "a", JobInterestAction.Hide));
 
-        Assert.NotNull(applied);
-        Assert.True(applied.Value.Changed);
-        Assert.True(applied.Value.State.Hidden);
-        Assert.Equal(Now, applied.Value.State.HiddenAt);
-        Assert.False(applied.Value.State.Tracked);
+        Assert.True(applied.Changed);
+        Assert.True(applied.State.Hidden);
+        Assert.Equal(Now, applied.State.HiddenAt);
+        Assert.False(applied.State.Tracked);
     }
 
     /// <summary>
@@ -132,11 +134,11 @@ public sealed class JobInterestStoreTests : IAsyncLifetime
         var reader = await SeedUserAsync();
         await SeedJobAsync("a");
 
-        var applied = await ApplyAsync(reader, "a", JobInterestAction.Unhide);
+        var applied = Assert.IsType<JobInterestApplied>(
+            await ApplyAsync(reader, "a", JobInterestAction.Unhide));
 
-        Assert.NotNull(applied);
-        Assert.False(applied.Value.Changed);
-        Assert.False(applied.Value.State.Hidden);
+        Assert.False(applied.Changed);
+        Assert.False(applied.State.Hidden);
         Assert.Empty(await RowsAsync(reader));
     }
 
