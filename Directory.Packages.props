@@ -125,7 +125,7 @@
       A stub of the Rebase API for the integration tests. Named in the plan for exactly this. Its
       versioning is its own, independent of the .NET line, so 2.35.0 is current and not stale.
     -->
-    <PackageVersion Include="WireMock.Net" Version="2.35.0" />
+    <PackageVersion Include="WireMock.Net" Version="2.36.0" />
     <PackageVersion Include="xunit.v3" Version="4.0.4" />
   </ItemGroup>
 
