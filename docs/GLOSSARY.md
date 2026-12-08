@@ -16,6 +16,7 @@ algum lugar; se não está aqui e você topou com ele, é lacuna desta página �
 | **Observabilidade e erros** | [Serilog](#serilog) · [Log estruturado](#log-estruturado) · [Mascaramento](#mascaramento) · [ProblemDetails](#problemdetails) · [Liveness e readiness](#liveness-e-readiness) |
 | **Banco e persistência** | [EF Core](#ef-core) · [Npgsql](#npgsql) · [Migration](#migration) · [Upsert](#upsert) · [Idempotência](#idempotência) · [Outbox](#outbox) · [jsonb e índice GIN](#jsonb-e-índice-gin) · [Testcontainers](#testcontainers) |
 | **Integração com a Rebase** | [Rebase Jobs](#rebase-jobs) · [slug](#slug) · [Rate limit e token bucket](#rate-limit-e-token-bucket) · [Polly](#polly) · [401 e 403 na Rebase](#401-e-403-na-rebase) · [Sonda de token](#sonda-de-token) · [WireMock](#wiremock) |
+| **Compatibilidade e perfil** | [Skill canônica](#skill-canônica) · [Sinônimo de skill](#sinônimo-de-skill) · [Dobra de texto](#dobra-de-texto-fold) · [Peso e anos](#peso-e-anos) |
 | **LLM** | [LLM](#llm) · [Lumi](#lumi) · [IChatClient](#ichatclient) · [Prompt injection](#prompt-injection) · [Saída estruturada](#saída-estruturada) · [Ollama](#ollama) · [QuestPDF](#questpdf) |
 | **Build, CI e containers** | [CPM](#cpm) · [Lockfile e locked-mode](#lockfile-e-locked-mode) · [NetArchTest](#netarchtest) · [CodeQL](#codeql) · [gitleaks](#gitleaks) · [Trivy](#trivy) · [Fixar por SHA](#fixar-por-sha) · [Chiseled](#chiseled) · [Hangfire](#hangfire) |
 | **Cuidado** | [Nomes que confundem neste projeto](#nomes-que-confundem-neste-projeto) |
@@ -544,6 +545,45 @@ aceitar qualquer certificado seria o único hábito desses arquivos que daria pr
 copiasse para a aplicação.
 
 ---
+
+## Compatibilidade e perfil
+
+### Skill canônica
+
+A identidade de uma skill depois de normalizada: `dotnet`, `postgresql`, `csharp`. É o que a nota
+compara, porque os dois lados escrevem diferente — a vaga traz o texto que a empresa digitou e o
+perfil traz o que eu digitei. No código é o tipo `SkillKey`, e ser um tipo (em vez de `string`) é
+proposital: comparar uma grafia crua com uma chave canônica não compila.
+
+A chave não é o nome de exibição. `dotnet` é a chave cujo nome é `.NET`.
+
+### Sinônimo de skill
+
+Uma grafia que significa a mesma skill que outra: `.NET Core`, `dotnet` e `netcore` são a mesma
+coisa; `Postgres` e `psql` também. A tabela de sinônimos é código, em `SkillVocabulary`, e é
+curada — não adivinhada. Ela só une o que é indiscutível: AngularJS **não** é Angular, Ruby não é
+Ruby on Rails, e nada faz Java e JavaScript virarem a mesma skill.
+
+O erro assimétrico é a razão da cautela: um sinônimo que falta aparece como uma vaga com nota mais
+baixa do que deveria — visível e corrigível. Uma união errada aparece como uma vaga com nota mais
+alta do que deveria, o que parece o sistema funcionando.
+
+### Dobra de texto (*fold*)
+
+O primeiro passo da normalização, sem tabela nenhuma: tira espaço das pontas, passa para minúsculas,
+remove acentos (`Sênior` e `senior` viram a mesma palavra) e colapsa espaços internos.
+
+A dobra **mantém a pontuação**, e isso é deliberado. Remover pontuação é o passo seguinte óbvio e
+está errado: `C#`, `C++` e `C` viram todos `c`. Uma regra feita para acertar mais produz três
+respostas erradas, e erradas de um jeito invisível na nota.
+
+### Peso e anos
+
+No perfil, cada skill tem um **peso** de 1 a 5 — quanto ela conta na nota — e, opcionalmente, os
+**anos** de experiência. A escala é curta de propósito: a diferença entre "já usei" e "é o que eu
+faço" vale expressar, a diferença entre 63 e 67 não vale, e uma escala larga só convida a mexer em
+número para perseguir uma ordenação. Os anos vão até 60, limite que também pega um ano digitado no
+lugar de uma quantidade: `2019` não é experiência, é um erro de digitação.
 
 ## LLM e geração de currículo
 

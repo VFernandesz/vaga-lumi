@@ -5,6 +5,7 @@ using Vaga.Lumi.Domain;
 using Vaga.Lumi.Domain.Auditing;
 using Vaga.Lumi.Domain.Catalog;
 using Vaga.Lumi.Domain.Credentials;
+using Vaga.Lumi.Domain.Profiles;
 using Vaga.Lumi.Domain.Users;
 
 namespace Vaga.Lumi.Infrastructure.Persistence;
@@ -46,6 +47,11 @@ public sealed class AppDbContext : DbContext
     public DbSet<User> Users => Set<User>();
 
     public DbSet<ProviderCredential> ProviderCredentials => Set<ProviderCredential>();
+
+    /// <summary>
+    /// What each user is looking for. Personal, filtered, one row per user.
+    /// </summary>
+    public DbSet<Profile> Profiles => Set<Profile>();
 
     /// <summary>
     /// The record of sensitive actions. Personal like any other: the global filter applies, so one

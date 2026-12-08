@@ -76,6 +76,7 @@ public static class DependencyInjection
         services.AddScoped<IUserAccountStore, UserAccountStore>();
         services.AddScoped<IAuditTrail, AuditTrail>();
         services.AddScoped<IJobCatalogStore, JobCatalogStore>();
+        services.AddScoped<IProfileStore, ProfileStore>();
         services.AddScoped<ISyncRunStore, SyncRunStore>();
         services.AddScoped<ICatalogSource, CurrentUserCatalogSource>();
         services.AddScoped<ICatalogSyncTargets, CatalogSyncTargets>();

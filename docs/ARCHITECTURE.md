@@ -65,12 +65,12 @@ closes a project cycle. The tests cover what MSBuild cannot see, such as `Api �
 
 | Project | Today | Planned |
 | --- | --- | --- |
-| `Vaga.Lumi.Domain` | `User`, `UserSession`, `ProviderCredential`, `ProviderToken`, `AuditLog`, `Job`, `SyncRun`, `CatalogJob`, `IUserOwned` | `Profile`, `JobMatch`, `Application`, scoring rules |
-| `Vaga.Lumi.Application` | the ports (`ICurrentUser`, `IRebaseCatalog`, `ICatalogSource`, `ISyncLock`, `ICatalogSyncTargets`, `IMarkdownSanitizer`, …), the `CatalogSynchronizer` use case and `SyncSchedule` | more use cases, DTOs, FluentValidation validators |
-| `Vaga.Lumi.Infrastructure` | `AppDbContext` with `UserId` scoping, five migrations, the masking log set-up, the Rebase clients with Polly and the shared call budget, the catalogue stores, the scheduled sync and its advisory lock, the advert sanitiser | `IFileStorage`, `IChatClient` adapters |
+| `Vaga.Lumi.Domain` | `User`, `UserSession`, `ProviderCredential`, `ProviderToken`, `AuditLog`, `Job`, `SyncRun`, `CatalogJob`, `Profile`, `ProfileSkill`, `SkillKey`, `SkillVocabulary`, `IUserOwned` | `JobMatch`, `Application`, scoring rules |
+| `Vaga.Lumi.Application` | the ports (`ICurrentUser`, `IRebaseCatalog`, `ICatalogSource`, `ISyncLock`, `ICatalogSyncTargets`, `IMarkdownSanitizer`, `IProfileStore`, …), the `CatalogSynchronizer` use case and `SyncSchedule` | more use cases, DTOs, FluentValidation validators |
+| `Vaga.Lumi.Infrastructure` | `AppDbContext` with `UserId` scoping, six migrations, the masking log set-up, the Rebase clients with Polly and the shared call budget, the catalogue and profile stores, the scheduled sync and its advisory lock, the advert sanitiser | `IFileStorage`, `IChatClient` adapters |
 | `Vaga.Lumi.Api` | GitHub OAuth with a server-side session, antiforgery, `/me/credentials/rebase`, health probes, `ProblemDetails`, forwarded headers, OpenAPI | `/jobs`, `/applications`, `/profile`, rate limiting |
 | `Vaga.Lumi.Worker` | host that composes the infrastructure and the twice-daily catalogue sync | match recalculation, PDF generation |
-| `tests/…UnitTests` | domain entities, `ProviderToken`, the catalogue query and result types, the sync schedule | scoring, skill normalization, pipeline rules |
+| `tests/…UnitTests` | domain entities, `ProviderToken`, the catalogue query and result types, the sync schedule, the skill vocabulary and the profile | scoring, pipeline rules |
 | `tests/…IntegrationTests` | health probes, auth, user scoping and BOLA against PostgreSQL via Testcontainers, the Rebase clients and whole sync rounds against WireMock | grows with the endpoints |
 | `tests/…ArchitectureTests` | 6 layer rules | grows with the layers |
 | `web/` | App Router shell, server-side health call, CSP nonce | job list, filters, kanban, profile, shadcn/ui |
@@ -315,7 +315,8 @@ Nothing below exists in the repository today:
 - any screen beyond the status page and settings: the job list, filters, the kanban and the profile
 - the outbox that mirrors "follow" and "hide" back to the provider
 - any endpoint that serves a job, so the advert sanitiser has nothing calling it yet
-- the scoring algorithm
+- `/me/profile`, so the profile store has nothing calling it either
+- the scoring algorithm, which is what will canonicalise a job's skills to compare them
 - resume generation and QuestPDF
 
 Both constraints that were open for phase 1 are settled. The read-only root filesystem needs a
@@ -436,6 +437,36 @@ it HTML would force the one API this project forbids. That front-end layer is th
 arrives with the job screens — so the sanitiser has no caller yet, and a test resolves it from the
 real container so a registration that never worked cannot wait until then to be noticed. See
 [adr/0013](adr/0013-sanitising-the-advert-markdown.md).
+
+## The profile and one skill vocabulary
+
+Scoring compares two sides that spell things differently. A job's skills arrive from the provider as
+free text; a profile's are typed by hand. `SkillKey` is the canonical identity both are reduced to,
+and `SkillVocabulary` produces one in two steps: a fold that needs no table (trimmed, lower cased,
+accents dropped, whitespace collapsed), then a curated synonym table that makes `.NET Core` and
+`dotnet` one skill. A skill the table does not know keeps its folded form, so it still matches itself
+across case and accents — it simply gains no synonyms.
+
+The fold keeps punctuation on purpose. Stripping it turns `C#`, `C++` and `C` into one key, so a rule
+meant to improve recall produces three wrong answers invisibly. The table is where spellings are
+united, and it errs towards recall only where the merge is beyond doubt: AngularJS is not Angular,
+and nothing makes Java and JavaScript the same skill. Tests assert those separations.
+
+| Concern | Where | Note |
+| --- | --- | --- |
+| Canonical identity | `SkillKey` | a type, so comparing a raw spelling with a canonical one does not compile |
+| Fold and synonyms | `SkillVocabulary` | a static table in the domain; a duplicated alias throws at first use |
+| A claimed skill | `ProfileSkill` | canonical key, display name, weight 1–5, optional years |
+| The aggregate | `Profile` | one row per user, `IUserOwned`, replaced whole |
+| Persistence | `ProfileStore` | skills in one `jsonb` column; a no-op save does not touch the row |
+
+`Profile.Replace` takes the whole profile and returns whether anything changed. The store writes only
+when it did, which keeps `UpdatedAt` meaning "when the profile last changed" rather than "when it was
+last submitted" — and in the next phase item, the same flag decides whether every score needs
+recomputing. Two skills that normalise to one key are refused rather than merged, because merging
+would have to pick one of the two weights.
+
+Reasons and alternatives are in [adr/0014](adr/0014-the-profile-and-skill-normalisation.md).
 
 ## The audit trail
 

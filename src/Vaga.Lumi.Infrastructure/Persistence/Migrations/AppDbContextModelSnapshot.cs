@@ -241,6 +241,37 @@ namespace Vaga.Lumi.Infrastructure.Persistence.Migrations
                     b.ToTable("ProviderCredentials");
                 });
 
+            modelBuilder.Entity("Vaga.Lumi.Domain.Profiles.Profile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.PrimitiveCollection<string[]>("PreferredHiringModels")
+                        .IsRequired()
+                        .HasColumnType("character varying(32)[]");
+
+                    b.Property<string>("TargetSeniority")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId")
+                        .IsUnique();
+
+                    b.ToTable("Profiles");
+                });
+
             modelBuilder.Entity("Vaga.Lumi.Domain.Users.User", b =>
                 {
                     b.Property<Guid>("Id")
@@ -319,6 +350,42 @@ namespace Vaga.Lumi.Infrastructure.Persistence.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Vaga.Lumi.Domain.Profiles.Profile", b =>
+                {
+                    b.OwnsMany("Vaga.Lumi.Domain.Profiles.ProfileSkill", "Skills", b1 =>
+                        {
+                            b1.Property<Guid>("ProfileId");
+
+                            b1.Property<int>("__synthesizedOrdinal")
+                                .ValueGeneratedOnAdd();
+
+                            b1.Property<string>("DisplayName")
+                                .IsRequired()
+                                .HasMaxLength(80);
+
+                            b1.Property<string>("Key")
+                                .IsRequired()
+                                .HasMaxLength(80);
+
+                            b1.Property<int>("Weight");
+
+                            b1.Property<int?>("Years");
+
+                            b1.HasKey("ProfileId", "__synthesizedOrdinal");
+
+                            b1.ToTable("Profiles");
+
+                            b1
+                                .ToJson("Skills")
+                                .HasColumnType("jsonb");
+
+                            b1.WithOwner()
+                                .HasForeignKey("ProfileId");
+                        });
+
+                    b.Navigation("Skills");
                 });
 
             modelBuilder.Entity("Vaga.Lumi.Domain.Users.UserSession", b =>
