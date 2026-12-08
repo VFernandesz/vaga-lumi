@@ -317,7 +317,8 @@ Seis fases em sequência; cada uma termina com algo demonstrável e com os contr
 
 - [x] Perfil com skills e pesos; normalização de sinônimos
 - [x] Cálculo de `JobMatch` versionado e testado
-- [ ] Tela de vagas com filtros na URL, acompanhar e ocultar (com *outbox* para a Rebase)
+- [x] Tela de vagas ordenada pela nota, com filtros na URL
+- [ ] Acompanhar e ocultar uma vaga (com *outbox* para a Rebase)
 
 **Fase 4 — Pipeline e currículo adaptado** (pronta quando gero um PDF por vaga e acompanho a candidatura)
 

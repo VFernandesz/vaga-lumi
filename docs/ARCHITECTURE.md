@@ -527,7 +527,7 @@ can fall behind the job or the profile it came from, so the design is mostly abo
 | Change detection | `JobMatch.Update` | returns whether anything moved, over the version, the parts and both lists |
 | The walk | `JobMatcher` | reads the profile once, pages the catalogue by keyset, upserts each batch |
 | Persistence | `JobMatchStore` | one read and one write per batch; nothing is saved when nothing changed |
-| Indexes | `(UserId, JobId)` unique, `(UserId, Value DESC)` | one score per job; the order the list will read |
+| Indexes | `(UserId, JobId)` unique, `(UserId, Value DESC)` | one score per job; the floor filter the list applies |
 
 `ComputedAt` means *when this score last changed*, not when it was last checked — the same reading
 `Profile.UpdatedAt` has. `AlgorithmVersion` takes part in the comparison, so a change to
@@ -551,6 +551,44 @@ Somebody with no profile has no rows: scoring against nothing is well defined an
 table of zeroes that says nothing an absent row does not.
 
 Reasons and alternatives are in [adr/0016](adr/0016-storing-and-refreshing-the-match-score.md).
+
+## The job list
+
+`GET /jobs` is the first reader of either the catalogue or a score. `IJobListStore` joins `Jobs` to
+`JobMatches` with a **left** join and projects flat `JobListing` records: a job with no score is
+still a job, which is every job for somebody with no profile and any job that arrived since the last
+recalculation. The score orders and filters a list; it is never allowed to hide one.
+
+| Piece | Where | What it decides |
+| --- | --- | --- |
+| The query | `JobListQuery` | bounds: page size ≤ 50, page ≤ 1000, score 0–100 |
+| The read | `JobListStore` | the left join, the filters, the order, one count and one page |
+| The contract | `JobListRequest` / `JobWire` | the English query string, and which words are accepted |
+| The screen | `web/src/app/vagas` | the Portuguese URL, the filter form, the cards |
+
+The order is `coalesce(score, -1) desc`, `coalesce(published, min) desc`, `Job.Id`. Every key
+coalesces instead of sorting a null, because PostgreSQL puts nulls first under `DESC` and an
+unscored job at the top of the list is the opposite of the intent; a sentinel below every real value
+says that in one key and without depending on the provider's null placement. The last key is unique
+because offset paging over a non-deterministic order repeats one row and loses another; ties are the
+normal case here, not the edge case.
+
+`?skill=dotnet` searches a derived `Job.SkillKeys` column — the canonical keys of the three tag
+lists, deduplicated — under a GIN index, not the provider's free-text tags, so the vocabulary from
+[adr/0014](adr/0014-the-profile-and-skill-normalisation.md) is what a URL carries. `Job.Differs`
+compares the derived column too, which is what makes the first sync round after the migration fill
+it and report those jobs as updated.
+
+Two asymmetries are deliberate. The API refuses a filter word it does not know, with the accepted
+words in the `ProblemDetails`, because a machine reader must not be given a different answer than it
+asked for; the screen drops it, shows the filter as unset, and opens, because a shared link with a
+typo in it should still work. A word is matched against the enum's names and never parsed into it:
+`?level=1` would otherwise filter by whichever member sits at that position, which makes the
+numbering a public contract. And a failure to read the catalogue is never rendered as an empty
+list — "nenhuma vaga" about a catalogue that could not be read is the one answer a job list must not
+give.
+
+Reasons and alternatives are in [adr/0018](adr/0018-the-job-list.md).
 
 ## The audit trail
 

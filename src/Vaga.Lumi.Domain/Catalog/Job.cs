@@ -1,3 +1,5 @@
+using Vaga.Lumi.Domain.Skills;
+
 namespace Vaga.Lumi.Domain.Catalog;
 
 /// <summary>
@@ -97,6 +99,29 @@ public sealed class Job
     public IReadOnlyList<string> BonusSkills { get; private set; } = [];
 
     public IReadOnlyList<JobHiringModel> HiringModels { get; private set; } = [];
+
+    /// <summary>
+    /// Every skill the advert asks for, canonicalised and de-duplicated: the column a filter reads.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Derived from the three tag lists above and stored beside them, because the three cannot be
+    /// searched. A reader filtering by <c>?skill=dotnet</c> is holding a <see cref="SkillKey"/>,
+    /// while the lists hold whatever the advertiser typed — so a query against them would miss
+    /// <c>.NET Core</c> and find nothing, which is the one mistake the whole vocabulary exists to
+    /// prevent (<c>docs/adr/0014</c>).
+    /// </para>
+    /// <para>
+    /// Importance is not kept here. <c>JobScorer</c> needs to know which list a skill came from and
+    /// works that out from the lists themselves; this column answers only "does this job ask for
+    /// X", which is the question an index can answer. A test asserts the two agree on the set.
+    /// </para>
+    /// <para>
+    /// Tags the vocabulary cannot read are dropped rather than stored raw. A key that is not a key
+    /// would be unreachable by any filter and indistinguishable, in the column, from one that is.
+    /// </para>
+    /// </remarks>
+    public IReadOnlyList<SkillKey> SkillKeys { get; private set; } = [];
 
     /// <summary>
     /// The advert as Markdown, as the provider sent it. Stored unsanitised and sanitised at render
@@ -205,6 +230,7 @@ public sealed class Job
         Skills = Tags(source.Skills, nameof(source.Skills));
         CoreSkills = Tags(source.CoreSkills, nameof(source.CoreSkills));
         BonusSkills = Tags(source.BonusSkills, nameof(source.BonusSkills));
+        SkillKeys = Keys(CoreSkills, Skills, BonusSkills);
         HiringModels = [.. source.HiringModels];
         DescriptionMarkdown = Bound(
             source.DescriptionMarkdown,
@@ -244,7 +270,14 @@ public sealed class Job
         || !string.Equals(source.SourceUrl, SourceUrl, StringComparison.Ordinal)
         || !string.Equals(source.ApplyUrl, ApplyUrl, StringComparison.Ordinal)
         || source.PublishedAt != PublishedAt
-        || source.ClosedAt != ClosedAt;
+        || source.ClosedAt != ClosedAt
+
+        // Derived from the three lists above, so for a row written by this version of the code it
+        // can only differ when they do. It is compared anyway, because a derived column that
+        // disagrees with what it was derived from is stale whatever the provider sent — which is
+        // exactly the state of every row written before the column existed. That makes the first
+        // round after the migration fill them, and report those jobs as updated, which they are.
+        || !Keys(source.CoreSkills, source.Skills, source.BonusSkills).SequenceEqual(SkillKeys);
 
     private static string Require(string? value, int maxLength, string name)
     {
@@ -265,6 +298,30 @@ public sealed class Job
         return value.Length <= maxLength
             ? value
             : throw new ArgumentException($"{name} cannot exceed {maxLength} characters.", name);
+    }
+
+    /// <summary>
+    /// Canonicalises the tag lists into one de-duplicated set of keys.
+    /// </summary>
+    /// <remarks>
+    /// Strongest list first, so the order is stable and legible, though nothing depends on it: the
+    /// column is a set and is read with a containment test. A tag the vocabulary refuses is
+    /// dropped, which is the same answer <c>JobScorer</c> gives it.
+    /// </remarks>
+    private static List<SkillKey> Keys(params IReadOnlyList<string>[] lists)
+    {
+        var seen = new HashSet<SkillKey>();
+        var keys = new List<SkillKey>();
+
+        foreach (var value in lists.SelectMany(list => list))
+        {
+            if (SkillKey.TryFrom(value, out var key) && seen.Add(key))
+            {
+                keys.Add(key);
+            }
+        }
+
+        return keys;
     }
 
     private static IReadOnlyList<string> Tags(IReadOnlyList<string> values, string name)

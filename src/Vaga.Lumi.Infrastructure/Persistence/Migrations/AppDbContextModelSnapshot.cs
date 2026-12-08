@@ -120,6 +120,10 @@ namespace Vaga.Lumi.Infrastructure.Persistence.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
+                    b.PrimitiveCollection<string[]>("SkillKeys")
+                        .IsRequired()
+                        .HasColumnType("character varying(80)[]");
+
                     b.PrimitiveCollection<string[]>("Skills")
                         .IsRequired()
                         .HasColumnType("character varying(80)[]");
@@ -149,9 +153,9 @@ namespace Vaga.Lumi.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("Skills");
+                    b.HasIndex("SkillKeys");
 
-                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Skills"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("SkillKeys"), "gin");
 
                     b.HasIndex("Slug")
                         .IsUnique();

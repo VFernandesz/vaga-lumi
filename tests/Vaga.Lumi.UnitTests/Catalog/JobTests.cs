@@ -1,4 +1,6 @@
 using Vaga.Lumi.Domain.Catalog;
+using Vaga.Lumi.Domain.Matching;
+using Vaga.Lumi.Domain.Skills;
 
 namespace Vaga.Lumi.UnitTests.Catalog;
 
@@ -193,6 +195,83 @@ public sealed class JobTests
 
         Assert.Throws<ArgumentNullException>(() => Job.FromCatalog(null!, FirstRound));
         Assert.Throws<ArgumentNullException>(() => job.Refresh(null!, SecondRound));
+    }
+
+    /// <summary>
+    /// The canonical keys a filter reads, derived from the three tag lists: de-duplicated across
+    /// them, and `.NET` folded to the key its spelling shares with `dotnet`.
+    /// </summary>
+    [Fact]
+    public void FromCatalog_Derives_TheCanonicalSkillKeys()
+    {
+        var job = Job.FromCatalog(
+            Source() with
+            {
+                CoreSkills = [".NET"],
+                Skills = [".NET Core", "PostgreSQL"],
+                BonusSkills = ["Docker"],
+            },
+            FirstRound);
+
+        Assert.Equal(
+            ["dotnet", "postgresql", "docker"],
+            job.SkillKeys.Select(key => key.Value));
+    }
+
+    /// <summary>
+    /// A tag the vocabulary cannot read is dropped rather than stored raw. A key that is not a key
+    /// would be unreachable by any filter and indistinguishable, in the column, from one that is.
+    /// </summary>
+    [Fact]
+    public void FromCatalog_Drops_ATagWithNoKey()
+    {
+        var job = Job.FromCatalog(
+            Source() with { CoreSkills = [], Skills = ["C#", "́"], BonusSkills = [] },
+            FirstRound);
+
+        Assert.Equal(["csharp"], job.SkillKeys.Select(key => key.Value));
+    }
+
+    /// <summary>
+    /// The set the keys describe is the set the score reads importance from. Two derivations of one
+    /// fact can disagree, and this is the assertion that says they do not.
+    /// </summary>
+    [Fact]
+    public void SkillKeys_Agree_WithWhatTheScorerAsksFor()
+    {
+        var job = Job.FromCatalog(
+            Source() with
+            {
+                CoreSkills = ["Postgres"],
+                Skills = ["PostgreSQL", "Go"],
+                BonusSkills = ["Kafka", "́"],
+            },
+            FirstRound);
+
+        var score = JobScorer.Score(job, null);
+
+        Assert.Equal(
+            job.SkillKeys.OrderBy(key => key.Value),
+            score.Missing.Select(skill => skill.Key).OrderBy(key => key.Value));
+    }
+
+    /// <summary>
+    /// A row written before the column existed carries an empty array, which disagrees with the
+    /// tags it should have been derived from. The round that next sees the job fills it, and counts
+    /// the job as updated — which it is.
+    /// </summary>
+    [Fact]
+    public void Refresh_Reports_AChange_WhenTheKeysAreStale()
+    {
+        var job = Job.FromCatalog(Source(), FirstRound);
+
+        // What a migrated row looks like: the tags are there, the derived column is not.
+        typeof(Job).GetProperty(nameof(Job.SkillKeys))!.SetValue(job, Array.Empty<SkillKey>());
+
+        var changed = job.Refresh(Source(), SecondRound);
+
+        Assert.True(changed);
+        Assert.Equal(["dotnet", "postgresql"], job.SkillKeys.Select(key => key.Value));
     }
 
     private static CatalogJob Source() => new()
