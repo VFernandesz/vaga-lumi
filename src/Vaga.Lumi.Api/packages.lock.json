@@ -328,6 +328,7 @@
       "vaga.lumi.infrastructure": {
         "type": "Project",
         "dependencies": {
+          "Markdig": "[1.6.0, )",
           "Microsoft.Extensions.Http.Resilience": "[10.11.1, )",
           "Npgsql.EntityFrameworkCore.PostgreSQL": "[10.0.4, )",
           "Serilog": "[4.4.2, )",
@@ -338,6 +339,12 @@
           "Vaga.Lumi.Application": "[1.0.0, )",
           "Vaga.Lumi.Domain": "[1.0.0, )"
         }
+      },
+      "Markdig": {
+        "type": "CentralTransitive",
+        "requested": "[1.6.0, )",
+        "resolved": "1.6.0",
+        "contentHash": "rJEpDfPM8wrfXUgkNejjg2bJN9bciy44uVyRwKUI+92CnSmbaLeJTLPYcCdvgM4RFsKrhs8d2H2hO78yZpMl3g=="
       },
       "Microsoft.Extensions.Http.Resilience": {
         "type": "CentralTransitive",

@@ -66,8 +66,8 @@ closes a project cycle. The tests cover what MSBuild cannot see, such as `Api �
 | Project | Today | Planned |
 | --- | --- | --- |
 | `Vaga.Lumi.Domain` | `User`, `UserSession`, `ProviderCredential`, `ProviderToken`, `AuditLog`, `Job`, `SyncRun`, `CatalogJob`, `IUserOwned` | `Profile`, `JobMatch`, `Application`, scoring rules |
-| `Vaga.Lumi.Application` | the ports (`ICurrentUser`, `IRebaseCatalog`, `ICatalogSource`, `ISyncLock`, `ICatalogSyncTargets`, …), the `CatalogSynchronizer` use case and `SyncSchedule` | more use cases, DTOs, FluentValidation validators |
-| `Vaga.Lumi.Infrastructure` | `AppDbContext` with `UserId` scoping, five migrations, the masking log set-up, the Rebase clients with Polly and the shared call budget, the catalogue stores, the scheduled sync and its advisory lock | `IFileStorage`, `IChatClient` adapters |
+| `Vaga.Lumi.Application` | the ports (`ICurrentUser`, `IRebaseCatalog`, `ICatalogSource`, `ISyncLock`, `ICatalogSyncTargets`, `IMarkdownSanitizer`, …), the `CatalogSynchronizer` use case and `SyncSchedule` | more use cases, DTOs, FluentValidation validators |
+| `Vaga.Lumi.Infrastructure` | `AppDbContext` with `UserId` scoping, five migrations, the masking log set-up, the Rebase clients with Polly and the shared call budget, the catalogue stores, the scheduled sync and its advisory lock, the advert sanitiser | `IFileStorage`, `IChatClient` adapters |
 | `Vaga.Lumi.Api` | GitHub OAuth with a server-side session, antiforgery, `/me/credentials/rebase`, health probes, `ProblemDetails`, forwarded headers, OpenAPI | `/jobs`, `/applications`, `/profile`, rate limiting |
 | `Vaga.Lumi.Worker` | host that composes the infrastructure and the twice-daily catalogue sync | match recalculation, PDF generation |
 | `tests/…UnitTests` | domain entities, `ProviderToken`, the catalogue query and result types, the sync schedule | scoring, skill normalization, pipeline rules |
@@ -314,7 +314,7 @@ Nothing below exists in the repository today:
 
 - any screen beyond the status page and settings: the job list, filters, the kanban and the profile
 - the outbox that mirrors "follow" and "hide" back to the provider
-- Markdown sanitisation, so nothing renders a job description yet
+- any endpoint that serves a job, so the advert sanitiser has nothing calling it yet
 - the scoring algorithm
 - resume generation and QuestPDF
 
@@ -411,6 +411,31 @@ fails, which is what keeps a revoked token from leaving the catalogue stale. Two
 apart by a PostgreSQL advisory lock on its own connection, taken with `pg_try_advisory_lock` and
 never waited for — the instance holding it is doing the same work. See
 [adr/0012](adr/0012-scheduling-the-sync-round.md).
+
+## Sanitising an advert
+
+A job advert is Markdown somebody else wrote, and Markdown is not a safe subset of HTML: CommonMark
+allows raw HTML inline and in blocks, so `<script>` and an `<img onerror>` are both valid in it. It
+is also the largest piece of untrusted text here — up to 200 000 characters per job — and the only
+one meant to be rendered rather than compared or counted.
+
+It is stored exactly as the provider sent it and sanitised on the way out. A stored value is only as
+trustworthy as the sanitiser that was current the day it was written, and sanitising on the way in
+would mean a fix could never reach the rows already here.
+
+`MarkdownSanitizer` parses the advert with Markdig, walks the tree, and writes what is left back out
+as Markdown. The output is **rebuilt from the parse tree**, not edited in the original text, so
+nothing the parser failed to recognise as a node can appear in the result — which is the whole
+reason not to do this with a regular expression. Raw HTML goes, as do links and images whose URL is
+not an absolute `http`, `https` or `mailto` one; a refused link keeps its text and loses its
+destination. Relative URLs are refused too, because a relative URL in an advert resolves against
+*this* application's origin.
+
+Markdown in and Markdown out, never HTML: the front-end renders with `react-markdown`, and handing
+it HTML would force the one API this project forbids. That front-end layer is the second of two, and
+arrives with the job screens — so the sanitiser has no caller yet, and a test resolves it from the
+real container so a registration that never worked cannot wait until then to be noticed. See
+[adr/0013](adr/0013-sanitising-the-advert-markdown.md).
 
 ## The audit trail
 

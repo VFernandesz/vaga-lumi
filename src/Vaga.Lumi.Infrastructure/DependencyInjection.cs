@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Vaga.Lumi.Application.Abstractions;
 using Vaga.Lumi.Application.Catalog;
+using Vaga.Lumi.Infrastructure.Catalog;
 using Vaga.Lumi.Infrastructure.Persistence;
 using Vaga.Lumi.Infrastructure.Rebase;
 using Vaga.Lumi.Infrastructure.Security;
@@ -78,6 +79,10 @@ public static class DependencyInjection
         services.AddScoped<ISyncRunStore, SyncRunStore>();
         services.AddScoped<ICatalogSource, CurrentUserCatalogSource>();
         services.AddScoped<ICatalogSyncTargets, CatalogSyncTargets>();
+
+        // Stateless: a singleton. It takes no identity and no connection, so there is nothing per
+        // request for it to get wrong — and nothing a shorter lifetime would protect.
+        services.AddSingleton<IMarkdownSanitizer, MarkdownSanitizer>();
 
         // A singleton with no shared state: it opens a connection per lock and hands back a handle
         // that owns it. The connection string is captured here because that is where it is read and

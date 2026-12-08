@@ -2,6 +2,8 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.DataProtection" />
+    <!-- Parses the advert Markdown for the sanitiser. See docs/adr/0013. -->
+    <PackageReference Include="Markdig" />
     <PackageReference Include="Microsoft.Extensions.Http" />
     <!--
       BackgroundService for the scheduled sync, and ValidateOnStart for its options. Already here

@@ -12,7 +12,7 @@ algum lugar; se não está aqui e você topou com ele, é lacuna desta página �
 | --- | --- |
 | **Autenticação e sessão** | [OAuth 2.0](#oauth-20) · [OIDC](#oidc) · [BFF](#bff) · [HttpOnly, Secure, SameSite](#httponly-secure-samesite) · [Antiforgery / CSRF](#antiforgery-csrf) · [Double submit](#double-submit-o-padrão-do-antiforgery) · [Lista de permissão](#lista-de-permissão-allow-list) · [E-mail verificado](#sonda-de-token-da-conta-e-mail-verificado) · [Ticket store](#ticket-store-sessão-no-servidor) · [Data Protection](#data-protection) |
 | **Autorização e dados pessoais** | [BOLA](#bola) · [Global query filter](#global-query-filter) · [DTO](#dto) · [FluentValidation](#fluentvalidation) · [Trilha de auditoria](#trilha-de-auditoria-append-only) |
-| **Navegador e conteúdo externo** | [CSP](#csp) · [nonce](#nonce) · [strict-dynamic](#strict-dynamic) · [XSS](#xss) · [Sanitização](#sanitização) · [SSRF](#ssrf) · [HSTS](#hsts) · [NEXT_PUBLIC_](#next_public_) |
+| **Navegador e conteúdo externo** | [CSP](#csp) · [nonce](#nonce) · [strict-dynamic](#strict-dynamic) · [XSS](#xss) · [Sanitização](#sanitização) · [Markdig](#markdig) · [SSRF](#ssrf) · [HSTS](#hsts) · [NEXT_PUBLIC_](#next_public_) |
 | **Observabilidade e erros** | [Serilog](#serilog) · [Log estruturado](#log-estruturado) · [Mascaramento](#mascaramento) · [ProblemDetails](#problemdetails) · [Liveness e readiness](#liveness-e-readiness) |
 | **Banco e persistência** | [EF Core](#ef-core) · [Npgsql](#npgsql) · [Migration](#migration) · [Upsert](#upsert) · [Idempotência](#idempotência) · [Outbox](#outbox) · [jsonb e índice GIN](#jsonb-e-índice-gin) · [Testcontainers](#testcontainers) |
 | **Integração com a Rebase** | [Rebase Jobs](#rebase-jobs) · [slug](#slug) · [Rate limit e token bucket](#rate-limit-e-token-bucket) · [Polly](#polly) · [401 e 403 na Rebase](#401-e-403-na-rebase) · [Sonda de token](#sonda-de-token) · [WireMock](#wiremock) |
@@ -279,6 +279,24 @@ Remover de um conteúdo externo tudo o que pode executar — tags `<script>`, at
 URLs `javascript:` — antes de renderizar. O projeto usa `react-markdown` + `rehype-sanitize`, e
 **nunca** `dangerouslySetInnerHTML`, que é a API do React que entrega HTML cru ao navegador sem
 checar nada.
+
+São **duas camadas**, não uma. No servidor, o anúncio é lido por um parser de Markdown
+([Markdig](#markdig)), a árvore é limpa e o texto é **reescrito a partir dela** — então só sobra o
+que o parser reconheceu como nó, e não existe grafia esperta que escape de um *regex*. No front, a
+mesma coisa de novo, mais perto de quem lê. Uma camada só seria um ponto único de falha: a do front
+está a uma configuração de distância de voltar a aceitar HTML cru, e não consegue recusar uma URL
+antes de ela chegar ao navegador.
+
+Uma URL **relativa** também é recusada, e esse é o caso que passa desapercebido: `[clique](/me)`
+num anúncio resolve contra a origem **desta** aplicação — é um terceiro apontando quem lê para os
+nossos próprios endpoints. Veja [adr/0013](adr/0013-sanitising-the-advert-markdown.md).
+
+### Markdig
+
+O parser de Markdown do .NET, usado no servidor para entender o anúncio antes de limpá-lo. Serve
+para a sanitização não virar uma expressão regular que finge entender CommonMark: o Markdown tem
+link por referência (`[x]` definido longe do texto), entidades HTML (`&#106;` é um `j`) e regras de
+indentação, e acertar tudo isso à mão é como acertar um parser de HTML à mão.
 
 ### SSRF
 

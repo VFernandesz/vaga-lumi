@@ -100,6 +100,17 @@
     <PackageVersion Include="Serilog.Sinks.Console" Version="6.1.2" />
   </ItemGroup>
 
+  <!--
+    Markdig parses the advert Markdown so the sanitiser can walk it, instead of this repository
+    growing a regular expression that pretends to understand CommonMark. BSD-2-Clause, the
+    de-facto .NET Markdown parser, and the only library here that is handed untrusted text by
+    design — which is the argument for a parser with a specification behind it rather than one
+    written for this project alone.
+  -->
+  <ItemGroup Label="Content">
+    <PackageVersion Include="Markdig" Version="1.6.0" />
+  </ItemGroup>
+
   <!-- xUnit v3 on Microsoft.Testing.Platform: no VSTest adapter, no coverlet collector. See dotnet.config. -->
   <ItemGroup Label="Testing">
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />

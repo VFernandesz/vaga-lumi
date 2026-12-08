@@ -25,6 +25,7 @@ The repository is **public**. Treat every change as if it will be read by a secu
 - Back-end: .NET 10, ASP.NET Core, EF Core (PostgreSQL / Npgsql), FluentValidation, Polly, Serilog
 - Background jobs: Worker Service (Hangfire with PostgreSQL storage if scheduling needs grow)
 - LLM: `Microsoft.Extensions.AI` (`IChatClient`), provider chosen by configuration (`Llm__Provider`)
+- Markdown: Markdig, to parse the advert for the sanitiser (`docs/adr/0013`)
 - PDF: QuestPDF (no headless browser)
 - Front-end: Next.js (App Router), TypeScript strict, TanStack Query, shadcn/ui, Tailwind
 - Local environment: Docker Compose. No cloud in the current scope.

@@ -54,9 +54,17 @@ funcionalidades acima, não. O [`docs/PLAN.md`](docs/PLAN.md) acompanha as seis 
 | Tela e endpoint do token da Rebase, validado antes de gravar e cifrado | pronto |
 | Serilog com máscara de dados sensíveis | pronto |
 
-As fases 0 e 1 estão completas: dá para entrar, guardar o token e tudo é isolado por usuário. O
-que ainda não existe é a parte que dá valor — catálogo de vagas, nota de compatibilidade, pipeline
-e currículo adaptado. A Fase 2 começa pela sincronização com a Rebase.
+| Fase 2 — sincronização | |
+| --- | --- |
+| Cliente tipado da Rebase com Polly, *rate limiter* e teto de resposta | pronto |
+| Sincronização duas vezes ao dia, uma rodada por vez entre instâncias | pronto |
+| Testes de integração contra um servidor falso: 401, 429, 5xx | pronto |
+| Sanitização do Markdown do anúncio no servidor | pronto |
+
+As fases 0, 1 e 2 estão completas: dá para entrar, guardar o token, e o catálogo de vagas se
+atualiza sozinho duas vezes ao dia, isolado por usuário. O que ainda não existe é o que torna esse
+catálogo útil — nota de compatibilidade, tela de vagas, pipeline e currículo adaptado. A Fase 3
+começa pelo perfil de skills e pelo cálculo da nota.
 
 ## Como é construído
 
@@ -83,7 +91,7 @@ pontuação e de pipeline testáveis sem banco, sem servidor HTTP e sem a API da
 não é uma convenção que alguém precisa lembrar: testes de arquitetura verificam cada seta, e o CI
 falha apontando o tipo culpado.
 
-.NET 10 · ASP.NET Core · EF Core · PostgreSQL · Next.js · TypeScript · Docker Compose · QuestPDF
+.NET 10 · ASP.NET Core · EF Core · PostgreSQL · Next.js · TypeScript · Docker Compose · Markdig · QuestPDF
 
 O [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) tem o quadro completo — topologia de execução,
 onde ficam os segredos, e o que cada projeto contém hoje contra o que vai conter. *(em inglês)*
