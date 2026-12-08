@@ -75,9 +75,11 @@ public sealed class ProfileSkill : IEquatable<ProfileSkill>
     /// Reads a claimed skill as a person entered it.
     /// </summary>
     /// <exception cref="ArgumentException">
-    /// When the name is unusable (see <see cref="SkillKey.From"/>), the weight is outside
-    /// <see cref="MinWeight"/>..<see cref="MaxWeight"/>, or the years are negative or over
-    /// <see cref="MaxYears"/>.
+    /// When the name is unusable. See <see cref="SkillKey.From"/>.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// When the weight is outside <see cref="MinWeight"/>..<see cref="MaxWeight"/>, or the years are
+    /// negative or over <see cref="MaxYears"/>.
     /// </exception>
     public static ProfileSkill Create(string name, int weight, int? years = null)
     {
