@@ -85,11 +85,14 @@ internal sealed partial class MarkdownSanitizer : IMarkdownSanitizer
 
         Strip(document);
 
-        var writer = new StringWriter();
+        string sanitized;
 
-        new NormalizeRenderer(writer).Render(document);
+        using (var writer = new StringWriter())
+        {
+            new NormalizeRenderer(writer).Render(document);
 
-        var sanitized = writer.ToString().Trim();
+            sanitized = writer.ToString().Trim();
+        }
 
         // An advert made of nothing but what was removed leaves an empty string, which is not the
         // same as an advert the provider sent empty, but is shown the same way: as no advert.
