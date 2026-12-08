@@ -21,6 +21,9 @@ internal sealed class ProfileStore : IProfileStore
         _timeProvider = timeProvider;
     }
 
+    /// <summary>
+    /// The current user's profile, or <see langword="null"/> when they have never saved one.
+    /// </summary>
     /// <remarks>
     /// No <c>Where</c> on the owner: the global query filter has already applied it, and writing it
     /// again here would make the protection look like this method's job rather than the context's.
