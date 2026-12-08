@@ -242,7 +242,7 @@ public sealed class ScheduledSyncTests : IAsyncLifetime, IDisposable
         {
             Assert.True(
                 await WaitForSyncRunAsync(),
-                "The worker did not record a sync run within the timeout.");
+                "The worker did not finish a sync run within the timeout.");
         }
         finally
         {
@@ -379,6 +379,16 @@ public sealed class ScheduledSyncTests : IAsyncLifetime, IDisposable
     /// <summary>
     /// Waits for the worker's first pass to land a row, instead of sleeping for a guess.
     /// </summary>
+    /// <summary>
+    /// Waits for a round that has <em>finished</em>.
+    /// </summary>
+    /// <remarks>
+    /// Not merely for a row to exist, which is a race the CI runner lost before this was written: a
+    /// round writes its row when it starts, precisely so a crashed round is visible
+    /// (<see cref="SyncRunStatus.Running"/>), and that write lands before the first call to the
+    /// provider. Waiting on the row let the assertion about what the provider was sent run against a
+    /// round that had not sent it yet.
+    /// </remarks>
     private async Task<bool> WaitForSyncRunAsync()
     {
         var deadline = DateTime.UtcNow.AddSeconds(30);
@@ -387,7 +397,9 @@ public sealed class ScheduledSyncTests : IAsyncLifetime, IDisposable
         {
             using var context = Context(null);
 
-            if (await context.SyncRuns.AnyAsync(TestContext.Current.CancellationToken))
+            if (await context.SyncRuns.AnyAsync(
+                run => run.Status != SyncRunStatus.Running,
+                TestContext.Current.CancellationToken))
             {
                 return true;
             }
