@@ -69,31 +69,28 @@ internal static class ProfileEndpoints
         TargetSeniority = ProfileWire.TryReadSeniority(request.TargetSeniority, out var seniority)
             ? seniority
             : null,
-        PreferredHiringModels = [.. Read(request.PreferredHiringModels)],
-        Skills = [.. Read(request.Skills)],
+        PreferredHiringModels = [.. (request.PreferredHiringModels ?? []).Select(Read)],
+        Skills = [.. (request.Skills ?? []).Select(Read)],
     };
 
-    private static IEnumerable<JobHiringModel> Read(IReadOnlyList<string?>? models)
-    {
-        foreach (var model in models ?? [])
-        {
-            if (ProfileWire.TryReadHiringModel(model, out var read))
-            {
-                yield return read;
-            }
-        }
-    }
+    /// <summary>
+    /// Reads one value the validator has already approved.
+    /// </summary>
+    /// <remarks>
+    /// Both of these throw rather than skip. Anything that does not parse has already been refused
+    /// with a 400, so reaching the throw means the validator and this mapper have drifted apart —
+    /// and silently dropping the value would make that drift look like a profile the person saved.
+    /// </remarks>
+    private static JobHiringModel Read(string? model) =>
+        ProfileWire.TryReadHiringModel(model, out var read)
+            ? read
+            : throw new InvalidOperationException($"'{model}' is not a hiring model.");
 
-    private static IEnumerable<ProfileSkill> Read(IReadOnlyList<SaveProfileSkillRequest?>? skills)
-    {
-        foreach (var skill in skills ?? [])
-        {
-            if (skill?.Name is { } name)
-            {
-                yield return ProfileSkill.Create(name, skill.Weight, skill.Years);
-            }
-        }
-    }
+    /// <inheritdoc cref="Read(string?)"/>
+    private static ProfileSkill Read(SaveProfileSkillRequest? skill) =>
+        skill?.Name is { } name
+            ? ProfileSkill.Create(name, skill.Weight, skill.Years)
+            : throw new InvalidOperationException("A skill with no name reached the mapper.");
 
     /// <summary>
     /// The stored profile as the wire sees it.

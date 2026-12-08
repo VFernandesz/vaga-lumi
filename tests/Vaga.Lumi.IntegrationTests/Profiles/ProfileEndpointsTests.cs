@@ -83,10 +83,12 @@ public sealed class ProfileEndpointsTests : IAsyncLifetime
         {
             targetSeniority = "Mid",
             preferredHiringModels = PjAndEor,
-            skills = new[]
+            // object[], and the second entry simply omits the years: the field is optional on the
+            // wire, and a body that leaves it out is the one a form with an empty box sends.
+            skills = new object[]
             {
-                new { name = "  postgres ", weight = 4, years = (int?)6 },
-                new { name = "Gleam", weight = 1, years = (int?)null },
+                new { name = "  postgres ", weight = 4, years = 6 },
+                new { name = "Gleam", weight = 1 },
             },
         });
 
@@ -123,7 +125,7 @@ public sealed class ProfileEndpointsTests : IAsyncLifetime
         using var saved = await SaveAsync(writer, new
         {
             targetSeniority = "Senior",
-            skills = new[] { new { name = "C#", weight = 5, years = (int?)8 } },
+            skills = new[] { new { name = "C#", weight = 5, years = 8 } },
         });
         Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
 
@@ -151,13 +153,13 @@ public sealed class ProfileEndpointsTests : IAsyncLifetime
         {
             targetSeniority = "Mid",
             preferredHiringModels = OnlyPj,
-            skills = new[] { new { name = "C#", weight = 5, years = (int?)8 } },
+            skills = new[] { new { name = "C#", weight = 5, years = 8 } },
         });
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
 
         using var second = await SaveAsync(client, new
         {
-            skills = new[] { new { name = "Go", weight = 2, years = (int?)null } },
+            skills = new[] { new { name = "Go", weight = 2 } },
         });
 
         var body = await ReadAsync(second);
@@ -183,8 +185,8 @@ public sealed class ProfileEndpointsTests : IAsyncLifetime
         {
             skills = new[]
             {
-                new { name = "Postgres", weight = 3, years = (int?)null },
-                new { name = "PostgreSQL", weight = 5, years = (int?)null },
+                new { name = "Postgres", weight = 3 },
+                new { name = "PostgreSQL", weight = 5 },
             },
         });
 
@@ -236,7 +238,7 @@ public sealed class ProfileEndpointsTests : IAsyncLifetime
         using var client = await SignedInClientAsync(factory);
 
         var skills = Enumerable.Range(0, 101)
-            .Select(index => new { name = $"skill-{index}", weight = 3, years = (int?)null })
+            .Select(index => new { name = $"skill-{index}", weight = 3 })
             .ToArray();
 
         using var response = await SaveAsync(client, new { skills });
@@ -257,7 +259,7 @@ public sealed class ProfileEndpointsTests : IAsyncLifetime
 
         using var response = await SaveAsync(client, new
         {
-            skills = new[] { new { name = "C#", weight = 3, years = (int?)null } },
+            skills = new[] { new { name = "C#", weight = 3 } },
         });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -294,7 +296,7 @@ public sealed class ProfileEndpointsTests : IAsyncLifetime
 
         using var saved = await SaveAsync(ownerClient, new
         {
-            skills = new[] { new { name = "C#", weight = 5, years = (int?)8 } },
+            skills = new[] { new { name = "C#", weight = 5, years = 8 } },
         });
         Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
 
