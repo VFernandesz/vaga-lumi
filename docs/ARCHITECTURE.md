@@ -65,12 +65,12 @@ closes a project cycle. The tests cover what MSBuild cannot see, such as `Api �
 
 | Project | Today | Planned |
 | --- | --- | --- |
-| `Vaga.Lumi.Domain` | `User`, `UserSession`, `ProviderCredential`, `ProviderToken`, `AuditLog`, `Job`, `SyncRun`, `CatalogJob`, `Profile`, `ProfileSkill`, `SkillKey`, `SkillVocabulary`, `IUserOwned` | `JobMatch`, `Application`, scoring rules |
+| `Vaga.Lumi.Domain` | `User`, `UserSession`, `ProviderCredential`, `ProviderToken`, `AuditLog`, `Job`, `SyncRun`, `CatalogJob`, `Profile`, `ProfileSkill`, `SkillKey`, `SkillVocabulary`, `IUserOwned`, `JobScorer`, `MatchScore` | `JobMatch`, `Application`, pipeline rules |
 | `Vaga.Lumi.Application` | the ports (`ICurrentUser`, `IRebaseCatalog`, `ICatalogSource`, `ISyncLock`, `ICatalogSyncTargets`, `IMarkdownSanitizer`, `IProfileStore`, …), the `CatalogSynchronizer` use case and `SyncSchedule` | more use cases, DTOs, FluentValidation validators |
 | `Vaga.Lumi.Infrastructure` | `AppDbContext` with `UserId` scoping, six migrations, the masking log set-up, the Rebase clients with Polly and the shared call budget, the catalogue and profile stores, the scheduled sync and its advisory lock, the advert sanitiser | `IFileStorage`, `IChatClient` adapters |
 | `Vaga.Lumi.Api` | GitHub OAuth with a server-side session, antiforgery, `/me/credentials/rebase`, `/me/profile`, health probes, `ProblemDetails`, forwarded headers, OpenAPI | `/jobs`, `/applications`, rate limiting |
 | `Vaga.Lumi.Worker` | host that composes the infrastructure and the twice-daily catalogue sync | match recalculation, PDF generation |
-| `tests/…UnitTests` | domain entities, `ProviderToken`, the catalogue query and result types, the sync schedule, the skill vocabulary and the profile | scoring, pipeline rules |
+| `tests/…UnitTests` | domain entities, `ProviderToken`, the catalogue query and result types, the sync schedule, the skill vocabulary, the profile and the match score | pipeline rules |
 | `tests/…IntegrationTests` | health probes, auth, user scoping and BOLA against PostgreSQL via Testcontainers, the Rebase clients and whole sync rounds against WireMock | grows with the endpoints |
 | `tests/…ArchitectureTests` | 6 layer rules | grows with the layers |
 | `web/` | App Router shell, server-side health call, CSP nonce, the settings and profile screens | job list, filters, kanban, shadcn/ui |
@@ -315,7 +315,7 @@ Nothing below exists in the repository today:
 - any screen beyond the status page, settings and the profile: the job list, filters and the kanban
 - the outbox that mirrors "follow" and "hide" back to the provider
 - any endpoint that serves a job, so the advert sanitiser has nothing calling it yet
-- the scoring algorithm, which is what will canonicalise a job's skills to compare them
+- `JobMatch`: a score is computed by `JobScorer`, but nothing stores it, so no list is sorted by it
 - resume generation and QuestPDF
 
 Both constraints that were open for phase 1 are settled. The read-only root filesystem needs a
@@ -474,6 +474,46 @@ sent — the response is where the caller learns that `postgres` is now `Postgre
 replaces what it shows with it.
 
 Reasons and alternatives are in [adr/0014](adr/0014-the-profile-and-skill-normalisation.md).
+
+## The match score
+
+`JobScorer.Score(job, profile)` is a pure function in the domain: no clock, no database, no network.
+Given the same job and profile it returns the same `MatchScore`, which is what makes it testable to
+the exact number — and the reason it is tested that way is that a broken score does not throw. It
+returns 73 and looks like a working system.
+
+```
+value = clamp(skills + seniority + contract, 0, 100)
+skills = round(100 * Σ(importance × held weight) / Σ(importance × 5))
+```
+
+| Part | Range | Rule |
+| --- | --- | --- |
+| Skills | 0–100 | importance (core 3, listed 2, bonus 1) scaled by the profile's weight 1–5 |
+| Seniority | +10 / −5 / −10 | distance between the enum values: same, one step, two or more |
+| Contract | +5 / −10 / 0 | any overlap, no overlap, or either side silent |
+
+The denominator is the strongest claim the profile *could* have made, so it does not move when a
+skill is added to the profile. A skill listed at two importances counts once, at the strongest. The
+division is `decimal` and rounds half away from zero, because the number is stored, compared and
+recomputed.
+
+Silence is not failure, in both directions. A job whose tags yield no readable skill scores 50 with
+`SkillsUnknown = true`, so a screen can say "not measured" rather than present 50 as a measurement; a
+single unreadable tag among readable ones is skipped rather than counted against the reader. A null
+or empty profile scores 0 on skills — every job ties, and a tied list keeps the order it had instead
+of inventing a preference.
+
+`MatchScore` carries its parts, the matched and missing skills by name, and `AlgorithmVersion` from
+`JobScorer.Version`. It hand-writes equality over the two lists, because a record compares
+collections by reference: the recomputation decides whether to write by comparing a fresh score with
+the stored one, and reference equality would rewrite every row on every round. The version is
+asserted in the tests as a literal, not against the constant — compared against the constant the test
+would pass whatever the constant said.
+
+Reasons, the numbers' justifications and the rejected alternatives are in
+[adr/0015](adr/0015-the-match-score.md). The `JobMatch` entity that stores a score, and the
+recomputation triggered by a sync round and by a profile change, are the next item.
 
 ## The audit trail
 
