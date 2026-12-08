@@ -306,23 +306,16 @@ public sealed class Job
     /// <remarks>
     /// Strongest list first, so the order is stable and legible, though nothing depends on it: the
     /// column is a set and is read with a containment test. A tag the vocabulary refuses is
-    /// dropped, which is the same answer <c>JobScorer</c> gives it.
+    /// dropped, which is the same answer <c>JobScorer</c> gives it. <c>Distinct</c> keeps the
+    /// first occurrence of each key, which is what makes "strongest first" survive the
+    /// de-duplication.
     /// </remarks>
-    private static List<SkillKey> Keys(params IReadOnlyList<string>[] lists)
-    {
-        var seen = new HashSet<SkillKey>();
-        var keys = new List<SkillKey>();
-
-        foreach (var value in lists.SelectMany(list => list))
-        {
-            if (SkillKey.TryFrom(value, out var key) && seen.Add(key))
-            {
-                keys.Add(key);
-            }
-        }
-
-        return keys;
-    }
+    private static List<SkillKey> Keys(params IReadOnlyList<string>[] lists) =>
+        [.. lists
+            .SelectMany(list => list)
+            .Select(value => SkillKey.TryFrom(value, out var key) ? key : null)
+            .OfType<SkillKey>()
+            .Distinct()];
 
     private static IReadOnlyList<string> Tags(IReadOnlyList<string> values, string name)
     {
