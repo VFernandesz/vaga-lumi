@@ -1,0 +1,67 @@
+name: Auto-merge
+
+# Queues the owner's own pull requests for GitHub's auto-merge, so a green change lands without
+# anybody clicking. Nothing here judges the change: every gate on main — the six required checks, a
+# resolved conversation on every review thread, a linear history — still has to pass. This only
+# tells GitHub to merge the moment they do, and GitHub refuses if they do not.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+
+# Nothing by default. The single job below asks for exactly what it writes.
+permissions: {}
+
+# One run at a time per pull request, so a push that lands while a previous run is still talking to
+# the API cannot produce two attempts at the same decision.
+concurrency:
+  group: auto-merge-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  queue:
+    name: Queue for auto-merge
+    # The owner's own pull requests only. One from a fork would get a read-only token and no
+    # secrets in any case, but the rule belongs here, visible, rather than inferred from how
+    # Actions happens to treat forks.
+    if: >-
+      github.event.pull_request.user.login == github.repository_owner
+      && github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      # No checkout, deliberately: this job never fetches or runs a line of the code it is merging.
+      # It talks to the API and nothing else, so nothing in a pull request can reach the token it
+      # holds — which is the whole reason a job with write access can be this short.
+      - name: Queue the pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          enabled="$(gh pr view "$PR" --repo "$REPO" \
+            --json autoMergeRequest --jq '.autoMergeRequest != null')"
+
+          if [ "$enabled" = "true" ]; then
+            echo "Auto-merge is already enabled for #$PR; nothing to do."
+            exit 0
+          fi
+
+          state="$(gh pr view "$PR" --repo "$REPO" \
+            --json mergeStateStatus --jq '.mergeStateStatus')"
+
+          echo "Merge state for #$PR is $state."
+
+          # GitHub refuses to enable auto-merge on a pull request it could merge right now, so one
+          # already CLEAN is merged directly. CLEAN is GitHub's own word for "every required check
+          # passed, every conversation resolved, no conflict" — the same bar auto-merge waits for,
+          # not a way around it. UNKNOWN means mergeability is still being computed, which is the
+          # ordinary state moments after opening, and auto-merge is exactly what to ask for then.
+          if [ "$state" = "CLEAN" ]; then
+            gh pr merge "$PR" --repo "$REPO" --rebase
+          else
+            gh pr merge "$PR" --repo "$REPO" --auto --rebase
+          fi

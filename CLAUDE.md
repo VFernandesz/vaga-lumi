@@ -113,6 +113,12 @@ If a request conflicts with these rules, stop and say so instead of working arou
 
 - One task per branch and per PR (`feat/...`, `fix/...`, `chore/...`). Small, reviewable diffs.
 - Start non-trivial tasks with a short plan; wait for approval before large changes.
+- **Opening the PR is the last step; GitHub merges it.** `.github/workflows/auto-merge.yml` queues
+  the owner's pull requests for auto-merge, so a green one lands unattended (`docs/adr/0017`). Never
+  merge by hand and never relax a gate to make a merge happen: branch protection — six checks, every
+  review thread resolved, a linear history — is now the only thing between a branch and `main`. A
+  stalled merge is a thread to resolve or a branch to rebase, not an obstacle to remove. Watch CI
+  after pushing and report what it said.
 - Write tests with the code. Business rules (scoring, sync, pipeline) need unit tests; integrations need
   integration tests. Do not mark a task done with failing or skipped tests.
 - Record architecture decisions as short ADRs in `docs/adr/NNNN-title.md`.
