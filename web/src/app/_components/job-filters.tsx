@@ -9,6 +9,7 @@ import {
   SITUATIONS,
   type JobFilters as Filters,
 } from "@/lib/jobs";
+import { STAGES } from "@/lib/pipeline";
 
 const FIELD =
   "rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 " +
@@ -33,6 +34,7 @@ export function JobFilters({ filters }: { filters: Filters }) {
     filters.skill !== null ||
     filters.seniority !== null ||
     filters.hiringModel !== null ||
+    filters.stage !== null ||
     filters.situation !== DEFAULT_FILTERS.situation ||
     filters.includeHidden;
 
@@ -90,6 +92,18 @@ export function JobFilters({ filters }: { filters: Filters }) {
           {CONTRACTS.map((contract) => (
             <option key={contract.url} value={contract.url}>
               {contract.label}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label className={LABEL}>
+        Etapa
+        <select name="etapa" defaultValue={pick(filters.stage, STAGES)} className={FIELD}>
+          <option value="">Qualquer</option>
+          {STAGES.map((stage) => (
+            <option key={stage.url} value={stage.url}>
+              {stage.label}
             </option>
           ))}
         </select>

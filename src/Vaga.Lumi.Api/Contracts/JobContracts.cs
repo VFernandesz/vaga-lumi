@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Mvc;
+using Vaga.Lumi.Application.Interests;
 using Vaga.Lumi.Application.Jobs;
 using Vaga.Lumi.Domain.Catalog;
+using Vaga.Lumi.Domain.Interests;
 using Vaga.Lumi.Domain.Skills;
 
 namespace Vaga.Lumi.Api.Contracts;
@@ -41,6 +43,17 @@ public sealed record JobListRequest
 
     [FromQuery(Name = "contract")]
     public string? Contract { get; init; }
+
+    /// <summary>
+    /// A pipeline stage, to list only the jobs whose process is at it.
+    /// </summary>
+    /// <remarks>
+    /// The reader's own decision rather than anything the catalogue knows, which is what makes it
+    /// worth having beside the board: "em processo e ainda aberta" needs both halves, and the
+    /// board cannot ask the catalogue's half.
+    /// </remarks>
+    [FromQuery(Name = "stage")]
+    public string? Stage { get; init; }
 
     /// <summary>
     /// <c>open</c>, <c>closed</c> or <c>all</c>. Absent means <c>open</c>: a reader who has not
@@ -114,46 +127,20 @@ internal static class JobWire
     public static readonly string[] FlagWords = ["true", "false"];
 
     public static bool TryReadSeniority(string? value, out JobSeniority seniority) =>
-        TryRead(value, out seniority);
+        EnumWords.TryRead(value, out seniority);
 
     public static bool TryReadHiringModel(string? value, out JobHiringModel model) =>
-        TryRead(value, out model);
+        EnumWords.TryRead(value, out model);
 
     public static bool TryReadStatus(string? value, out JobStatus status) =>
-        TryRead(value, out status);
+        EnumWords.TryRead(value, out status);
+
+    public static bool TryReadStage(string? value, out PipelineStage stage) =>
+        EnumWords.TryRead(value, out stage);
 
     /// <summary>The words an enum filter accepts, in the spelling the API answers with.</summary>
     public static string[] NamesOf<T>()
-        where T : struct, Enum => Names<T>.All;
-
-    /// <summary>
-    /// A word from the vocabulary, and only a word.
-    /// </summary>
-    /// <remarks>
-    /// <c>Enum.TryParse</c> alone would take two kinds of input this contract does not offer. A
-    /// number outside the enum — <c>?level=99</c> — it accepts and <c>Enum.IsDefined</c> then
-    /// refuses. A number inside it — <c>?level=1</c> — passes both, and filters by whichever
-    /// member happens to sit at that position: an implementation detail promoted to a public
-    /// contract, and one that would quietly change the meaning of a saved link the day the enum
-    /// is reordered. So the word is matched against the names, which makes the check on the parsed
-    /// value redundant rather than load-bearing.
-    /// </remarks>
-    private static bool TryRead<T>(string? value, out T parsed)
-        where T : struct, Enum
-    {
-        parsed = default;
-
-        return value is not null
-            && Array.Exists(Names<T>.All, name => string.Equals(name, value, StringComparison.OrdinalIgnoreCase))
-            && Enum.TryParse(value, ignoreCase: true, out parsed);
-    }
-
-    /// <summary>The names of one enum, read once.</summary>
-    private static class Names<T>
-        where T : struct, Enum
-    {
-        public static readonly string[] All = Enum.GetNames<T>();
-    }
+        where T : struct, Enum => EnumWords.NamesOf<T>();
 
     /// <summary>Whether a flag's word is one of the two this API accepts.</summary>
     public static bool IsFlagWord(string? value) =>
@@ -187,6 +174,7 @@ internal static class JobWire
             Seniority = ReadSeniority(request.Level),
             HiringModel = ReadHiringModel(request.Contract),
             Status = ReadStatus(request.Status),
+            Stage = ReadStage(request.Stage),
             IncludeHidden = ReadFlag(request.IncludeHidden),
         };
     }
@@ -235,6 +223,18 @@ internal static class JobWire
         return TryReadStatus(value, out var status)
             ? status
             : throw new InvalidOperationException($"'{value}' is not a job status.");
+    }
+
+    private static PipelineStage? ReadStage(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        return TryReadStage(value, out var stage)
+            ? stage
+            : throw new InvalidOperationException($"'{value}' is not a pipeline stage.");
     }
 
     private static JobSeniority? ReadSeniority(string? value)
@@ -292,7 +292,8 @@ public sealed record JobDetailResponse(
     string? ApplyUrl,
     string? DescriptionMarkdown,
     JobMatchDetailResponse? Match,
-    JobInterestResponse Interest);
+    JobInterestResponse Interest,
+    IReadOnlyList<PipelineEventResponse> Events);
 
 /// <summary>A skill the job asks for, and how much it said it mattered.</summary>
 public sealed record JobSkillResponse(string Name, string Importance);
@@ -315,8 +316,21 @@ public sealed record JobSkillResponse(string Name, string Importance);
 /// that says it could not.
 /// </para>
 /// </remarks>
-/// <param name="Tracked">Whether the reader is following the job.</param>
-/// <param name="TrackedAt">When following started, or <see langword="null"/>.</param>
+/// <param name="Tracked">
+/// Whether the job is in the reader's pipeline, which is <paramref name="Stage"/> being set. Sent
+/// as well as the stage so a client that only draws a filled-in button needs no table of stages.
+/// </param>
+/// <param name="Stage">
+/// <c>Saved</c>, <c>Applied</c>, <c>InProcess</c>, <c>Offer</c> or <c>Closed</c>, or
+/// <see langword="null"/> for a job that is not in the pipeline. The provider's five stages under
+/// English names, so forwarding one is a translation of the word and never of the meaning.
+/// </param>
+/// <param name="StageSince">
+/// When the current stage began, which is the event's own date and not the clock's: an
+/// application back-dated to Tuesday says Tuesday.
+/// </param>
+/// <param name="Outcome">How the process ended. Only ever set together with <c>Closed</c>.</param>
+/// <param name="TrackedAt">When the job entered the pipeline, or <see langword="null"/>.</param>
 /// <param name="Hidden">Whether the job is hidden from their list.</param>
 /// <param name="HiddenAt">When it was hidden, or <see langword="null"/>.</param>
 /// <param name="Sync">
@@ -329,6 +343,9 @@ public sealed record JobSkillResponse(string Name, string Importance);
 /// </param>
 public sealed record JobInterestResponse(
     bool Tracked,
+    string? Stage,
+    DateTimeOffset? StageSince,
+    string? Outcome,
     DateTimeOffset? TrackedAt,
     bool Hidden,
     DateTimeOffset? HiddenAt,

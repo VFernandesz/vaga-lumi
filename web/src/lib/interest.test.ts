@@ -6,6 +6,7 @@ import {
   interestCall,
   readInterest,
   sendInterest,
+  sendStage,
   toggleOf,
   type InterestAction,
   type JobInterest,
@@ -13,6 +14,9 @@ import {
 
 const TRACKED: JobInterest = {
   tracked: true,
+  stage: "Saved" as const,
+  stageSince: "2026-12-08T12:00:00+00:00",
+  outcome: null,
   trackedAt: "2026-12-08T12:00:00+00:00",
   hidden: false,
   hiddenAt: null,
@@ -23,6 +27,9 @@ const TRACKED: JobInterest = {
 
 const HIDDEN: JobInterest = {
   tracked: false,
+  stage: null,
+  stageSince: null,
+  outcome: null,
   trackedAt: null,
   hidden: true,
   hiddenAt: "2026-12-08T12:00:00+00:00",
@@ -98,6 +105,9 @@ describe("readInterest", () => {
     expect(
       readInterest({
         tracked: true,
+        stage: "Saved" as const,
+        stageSince: "2026-12-08T12:00:00+00:00",
+        outcome: null,
         trackedAt: "2026-12-08T12:00:00+00:00",
         hidden: false,
         hiddenAt: null,
@@ -106,6 +116,9 @@ describe("readInterest", () => {
       }),
     ).toEqual({
       tracked: true,
+      stage: "Saved" as const,
+      stageSince: "2026-12-08T12:00:00+00:00",
+      outcome: null,
       trackedAt: "2026-12-08T12:00:00+00:00",
       hidden: false,
       hiddenAt: null,
@@ -142,6 +155,9 @@ describe("readInterest", () => {
     expect(
       readInterest({
         tracked: false,
+        stage: null,
+        stageSince: null,
+        outcome: null,
         trackedAt: null,
         hidden: true,
         hiddenAt: null,
@@ -150,6 +166,9 @@ describe("readInterest", () => {
       }),
     ).toEqual({
       tracked: false,
+      stage: null,
+      stageSince: null,
+      outcome: null,
       trackedAt: null,
       hidden: true,
       hiddenAt: null,
@@ -163,6 +182,9 @@ describe("readInterest", () => {
     expect(
       readInterest({
         tracked: true,
+        stage: "Saved" as const,
+        stageSince: "2026-12-08T12:00:00+00:00",
+        outcome: null,
         trackedAt: "",
         hidden: false,
         hiddenAt: 7,
@@ -171,6 +193,9 @@ describe("readInterest", () => {
       }),
     ).toEqual({
       tracked: true,
+      stage: "Saved" as const,
+      stageSince: "2026-12-08T12:00:00+00:00",
+      outcome: null,
       trackedAt: null,
       hidden: false,
       hiddenAt: null,
@@ -265,5 +290,81 @@ describe("sendInterest", () => {
 
     expect(await sendInterest("backend-dev", "hide", fetchImpl as unknown as typeof fetch))
       .toEqual({ kind: "failed", reason: "failed" });
+  });
+});
+
+describe("readInterest, about the pipeline", () => {
+  it("reads the stage and what it carries", () => {
+    expect(readInterest({ ...TRACKED, stage: "Closed", outcome: "NoReply" })).toEqual({
+      ...TRACKED,
+      stage: "Closed",
+      outcome: "NoReply",
+    });
+  });
+
+  /**
+   * As strict as the two booleans beside it. A stage this build does not know
+   * would be drawn as "not in the pipeline", which is a wrong answer about
+   * where somebody's process stands rather than a missing one.
+   */
+  it.each(["Interviewing", "saved", 3, {}])("refuses a stage it does not know: %j", (stage) => {
+    expect(readInterest({ ...TRACKED, stage })).toBe("unreadable");
+  });
+
+  /** An absent stage is a job nobody has saved, which is the commonest row. */
+  it("reads a missing stage as not in the pipeline", () => {
+    const withoutStage: Record<string, unknown> = { ...TRACKED, tracked: false };
+    delete withoutStage.stage;
+
+    expect(readInterest(withoutStage)).toEqual({
+      ...TRACKED,
+      tracked: false,
+      stage: null,
+    });
+  });
+});
+
+describe("sendStage", () => {
+  it("sends the move and reads the decision back", async () => {
+    const answered = { ...TRACKED, stage: "InProcess" as const };
+    const fetchImpl = fetchWith(answered);
+
+    const result = await sendStage(
+      "backend dev",
+      { stage: "InProcess", note: "técnica marcada" },
+      fetchImpl as unknown as typeof fetch,
+    );
+
+    expect(result).toEqual({ kind: "done", value: answered });
+
+    const [path, init] = fetchImpl.mock.calls[1] as unknown as [string, RequestInit];
+
+    expect(path).toBe("/api/jobs/backend%20dev/stage");
+    expect(init.method).toBe("PUT");
+    expect((init.headers as Record<string, string>)[CSRF_HEADER]).toBe("a-real-token");
+    expect(JSON.parse(init.body as string)).toEqual({
+      stage: "InProcess",
+      note: "técnica marcada",
+    });
+  });
+
+  it("fails on an answer it cannot read", async () => {
+    const result = await sendStage(
+      "a",
+      { stage: "Saved" },
+      fetchWith({ tracked: true, stage: "Elsewhere" }) as unknown as typeof fetch,
+    );
+
+    expect(result).toEqual({ kind: "failed", reason: "failed" });
+  });
+
+  it("reports a 404 as a job that is gone", async () => {
+    const result = await sendStage(
+      "a",
+      { stage: "Saved" },
+      fetchWith(undefined, { status: 404 }) as unknown as typeof fetch,
+    );
+
+    expect(result).toEqual({ kind: "failed", reason: "missing" });
   });
 });

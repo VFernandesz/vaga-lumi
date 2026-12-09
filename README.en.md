@@ -25,7 +25,8 @@ argue with, and follows each application through to the end.
   database, so your history survives.
 - **Scores every job, hides none.** A 0–100 match against your profile, used only to sort and
   filter. Each score shows its reasoning: *has C#, PostgreSQL · missing Go, Kafka*.
-- **Tracks applications.** A kanban pipeline with stage history, synced with your list on Rebase.
+- **Tracks applications.** A board with Rebase's five stages and the history of each process —
+  what moved, when, and whatever you wrote down.
 - **Tailors the resume per job.** Your base resume reorganised to lead with what the posting asks
   for, exported to PDF. It never invents experience.
 
@@ -69,6 +70,14 @@ the features listed above are not. [`docs/PLAN.md`](docs/PLAN.md) tracks the six
 | Following and hiding a job, recorded per user | done |
 | An outbox that carries the hiding to Rebase, with retry and backoff | done |
 
+| Phase 4 — pipeline and resume | |
+| --- | --- |
+| A board by stage, with stage history and notes | done |
+| Carrying the stage to Rebase | to do |
+| A structured, versioned base resume | to do |
+| A tailored resume per job, schema-validated, as a PDF | to do |
+| Rate limit and cost ceiling on generation | to do |
+
 Phases 0, 1 and 2 are complete: you can sign in, store the token, and the job catalogue keeps
 itself current twice a day, scoped per user. Phase 3 is under way — the profile with weighted
 skills exists, different spellings of one skill count as one (`.NET Core` and `dotnet` are the same
@@ -81,9 +90,14 @@ list, not out of the catalogue — its URL keeps working, and that page is where
 the decision is yours, invisible to every other account on the instance. Hiding now reaches the
 Rebase panel too: a queue in the database carries it in the background, within about half a
 minute, with retry and a growing backoff — and when it cannot, the screen says so instead of
-pretending it worked. Following deliberately stays here: on Rebase, taking a job out of "Minhas
-vagas" deletes the process history along with it, so that call waits for phase 4's pipeline, which
-is what knows the stage. What is still missing is the pipeline and the tailored resume.
+pretending it worked. Saved jobs become processes on a board of five stages — Salva, Aplicada, Em processo, Com oferta,
+Encerrada — the same five Rebase has, so that nothing is lost in translation once the stage starts
+being sent there. Every move and every note goes into the job's history, dated when it happened
+(you can write down Tuesday's call today). Live columns lead with whatever has been waiting
+longest, which is usually what needs a nudge; the closed one leads with the most recent. Taking a
+job off the board does **not** delete its history — on Rebase it does, which is exactly why the
+stage is not sent there yet: the call that writes it needs a queue of its own, and the screen says
+the board is local for now. That and the tailored resume are what is still missing.
 
 ## How it is built
 

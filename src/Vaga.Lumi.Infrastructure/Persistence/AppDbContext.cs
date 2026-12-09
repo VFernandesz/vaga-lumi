@@ -85,10 +85,20 @@ public sealed class AppDbContext : DbContext
     public DbSet<JobMatch> JobMatches => Set<JobMatch>();
 
     /// <summary>
-    /// What each person has decided about a job: following it, hiding it, or neither any more.
-    /// Personal, so the owner filter applies.
+    /// What each person has decided about a job: where its process stands, whether it is hidden,
+    /// or neither any more. Personal, so the owner filter applies.
     /// </summary>
     public DbSet<JobInterest> JobInterests => Set<JobInterest>();
+
+    /// <summary>
+    /// What has happened in each process: the stage changes and the notes.
+    /// </summary>
+    /// <remarks>
+    /// Personal in its own right, not only through its parent. The owner filter reaches it because
+    /// it carries a <c>UserId</c> of its own, which is what keeps a query that starts here —
+    /// "every interview I have had" — inside one person's rows.
+    /// </remarks>
+    public DbSet<JobInterestEvent> JobInterestEvents => Set<JobInterestEvent>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

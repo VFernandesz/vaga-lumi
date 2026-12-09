@@ -44,8 +44,10 @@ public enum JobInterestSync
 /// </para>
 /// </remarks>
 /// <param name="Slug">The job the decision is about, as the caller named it.</param>
-/// <param name="Tracked">Whether the reader is following it.</param>
-/// <param name="TrackedAt">When following started, or <see langword="null"/>.</param>
+/// <param name="Stage">Where the process stands, or <see langword="null"/> if it is not on the board.</param>
+/// <param name="StageSince">When the current stage began, or <see langword="null"/>.</param>
+/// <param name="Outcome">How it ended, which only a closed process has.</param>
+/// <param name="TrackedAt">When the job entered the pipeline, or <see langword="null"/>.</param>
 /// <param name="Hidden">Whether it is hidden from their list.</param>
 /// <param name="HiddenAt">When it was hidden, or <see langword="null"/>.</param>
 /// <param name="DeliveryPending">Whether the provider still has to be told about the hiding.</param>
@@ -53,7 +55,9 @@ public enum JobInterestSync
 /// <param name="DeliveryFailure">Why the last attempt failed, or <see langword="null"/>.</param>
 public sealed record JobInterestState(
     string Slug,
-    bool Tracked,
+    PipelineStage? Stage,
+    DateTimeOffset? StageSince,
+    PipelineOutcome? Outcome,
     DateTimeOffset? TrackedAt,
     bool Hidden,
     DateTimeOffset? HiddenAt,
@@ -61,6 +65,16 @@ public sealed record JobInterestState(
     bool DeliveryGaveUp = false,
     JobInterestDeliveryFailure? DeliveryFailure = null)
 {
+    /// <summary>
+    /// Whether the reader is following the job, which is the stage being set.
+    /// </summary>
+    /// <remarks>
+    /// Sent as well as the stage, and derived from it here, so a client that only wants to draw a
+    /// filled-in button needs no table of stages — and so the two can never contradict each other
+    /// on the wire.
+    /// </remarks>
+    public bool Tracked => Stage is not null;
+
     /// <summary>How the forwarding of this decision is going.</summary>
     public JobInterestSync Sync => (DeliveryPending, DeliveryGaveUp) switch
     {
@@ -76,7 +90,8 @@ public sealed record JobInterestState(
     /// untracked and unhidden is indistinguishable from a job never touched, and the only thing
     /// that remembers the difference is the audit of the calls, not this.
     /// </remarks>
-    public static JobInterestState None(string slug) => new(slug, false, null, false, null);
+    public static JobInterestState None(string slug) =>
+        new(slug, null, null, null, null, false, null);
 
     /// <summary>Projects a stored row.</summary>
     public static JobInterestState Of(string slug, JobInterest interest)
@@ -85,7 +100,9 @@ public sealed record JobInterestState(
 
         return new JobInterestState(
             slug,
-            interest.Tracked,
+            interest.Stage,
+            interest.StageSince,
+            interest.Outcome,
             interest.TrackedAt,
             interest.Hidden,
             interest.HiddenAt,

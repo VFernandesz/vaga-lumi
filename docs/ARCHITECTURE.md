@@ -65,15 +65,15 @@ closes a project cycle. The tests cover what MSBuild cannot see, such as `Api �
 
 | Project | Today | Planned |
 | --- | --- | --- |
-| `Vaga.Lumi.Domain` | `User`, `UserSession`, `ProviderCredential`, `ProviderToken`, `AuditLog`, `Job`, `SyncRun`, `CatalogJob`, `Profile`, `ProfileSkill`, `SkillKey`, `SkillVocabulary`, `IUserOwned`, `JobScorer`, `MatchScore`, `JobMatch`, `JobInterest` | `Application`, pipeline rules |
-| `Vaga.Lumi.Application` | the ports (`ICurrentUser`, `IRebaseCatalog`, `ICatalogSource`, `ISyncLock`, `ICatalogSyncTargets`, `IMarkdownSanitizer`, `IProfileStore`, `IJobMatchStore`, `IJobListStore`, `IJobDetailStore`, `IJobInterestStore`, `IInterestOutbox`, `IInterestPublisher`, `IRebaseInterests`, …), the `CatalogSynchronizer`, `JobMatcher`, `JobReader` and `InterestDispatcher` use cases, `SyncSchedule` and `InterestDeliveryPolicy` | more use cases, DTOs, FluentValidation validators |
-| `Vaga.Lumi.Infrastructure` | `AppDbContext` with `UserId` scoping, ten migrations, the masking log set-up, the Rebase clients with Polly and the shared call budget, the catalogue, profile, match, job list, job detail, job interest and outbox stores, the scheduled sync and the hidden-job delivery pass with their advisory locks, the recalculation that follows a round, the advert sanitiser | `IFileStorage`, `IChatClient` adapters |
-| `Vaga.Lumi.Api` | GitHub OAuth with a server-side session, antiforgery, `/me/credentials/rebase`, `/me/profile`, `/jobs`, `/jobs/{slug}` and the four decision routes, health probes, `ProblemDetails`, forwarded headers, OpenAPI | `/applications`, rate limiting |
+| `Vaga.Lumi.Domain` | `User`, `UserSession`, `ProviderCredential`, `ProviderToken`, `AuditLog`, `Job`, `SyncRun`, `CatalogJob`, `Profile`, `ProfileSkill`, `SkillKey`, `SkillVocabulary`, `IUserOwned`, `JobScorer`, `MatchScore`, `JobMatch`, `JobInterest`, `JobInterestEvent`, `PipelineStage`, `PipelineOutcome` | the tailored resume |
+| `Vaga.Lumi.Application` | the ports (`ICurrentUser`, `IRebaseCatalog`, `ICatalogSource`, `ISyncLock`, `ICatalogSyncTargets`, `IMarkdownSanitizer`, `IProfileStore`, `IJobMatchStore`, `IJobListStore`, `IJobDetailStore`, `IJobInterestStore`, `IInterestOutbox`, `IInterestPublisher`, `IRebaseInterests`, `IPipelineStore`, …), the `CatalogSynchronizer`, `JobMatcher`, `JobReader` and `InterestDispatcher` use cases, the `PipelineBoard` read model, `SyncSchedule` and `InterestDeliveryPolicy` | more use cases, DTOs, FluentValidation validators |
+| `Vaga.Lumi.Infrastructure` | `AppDbContext` with `UserId` scoping, eleven migrations, the masking log set-up, the Rebase clients with Polly and the shared call budget, the catalogue, profile, match, job list, job detail, job interest, pipeline and outbox stores, the scheduled sync and the hidden-job delivery pass with their advisory locks, the recalculation that follows a round, the advert sanitiser | `IFileStorage`, `IChatClient` adapters |
+| `Vaga.Lumi.Api` | GitHub OAuth with a server-side session, antiforgery, `/me/credentials/rebase`, `/me/profile`, `/jobs`, `/jobs/{slug}`, the four decision routes, `/jobs/{slug}/stage`, `/jobs/{slug}/events`, `/pipeline`, health probes, `ProblemDetails`, forwarded headers, OpenAPI | the tailored resume, rate limiting |
 | `Vaga.Lumi.Worker` | host that composes the infrastructure, the twice-daily catalogue sync with the recalculation after it, and the poll that forwards hidden jobs to the provider | PDF generation |
-| `tests/…UnitTests` | domain entities, `ProviderToken`, the catalogue query and result types, the sync schedule, the skill vocabulary, the profile, the match score and the recalculation, `JobInterest` and its delivery state, `JobReader`, the delivery backoff and dispatcher | pipeline rules |
+| `tests/…UnitTests` | domain entities, `ProviderToken`, the catalogue query and result types, the sync schedule, the skill vocabulary, the profile, the match score and the recalculation, `JobInterest` with its stage, history and delivery state, `JobReader`, the delivery backoff and dispatcher | the tailored resume |
 | `tests/…IntegrationTests` | health probes, auth, user scoping and BOLA against PostgreSQL via Testcontainers, the Rebase clients and whole sync rounds against WireMock | grows with the endpoints |
 | `tests/…ArchitectureTests` | 6 layer rules | grows with the layers |
-| `web/` | App Router shell, server-side health call, CSP nonce, the settings and profile screens, the job list with its filters, the job page with the sanitised advert, and the follow/hide buttons | kanban, shadcn/ui |
+| `web/` | App Router shell, server-side health call, CSP nonce, the settings and profile screens, the job list with its filters, the job page with the sanitised advert and its process history, the save/stage/hide controls, and the pipeline board | drag and drop, shadcn/ui |
 
 ## Runtime topology
 
@@ -634,15 +634,19 @@ for the round, and the row it describes is read by everyone on the instance.
 
 | Piece | Where | What it decides |
 | --- | --- | --- |
-| The entity | `JobInterest` | two independent flags, their timestamps, and an idempotent `Apply` |
+| The entity | `JobInterest` | the stage, the hidden flag, their timestamps, and an idempotent `Apply` |
 | The write | `IJobInterestStore` / `JobInterestStore` | resolve the slug, find or create the row, apply |
 | The routes | `PUT`/`DELETE /jobs/{slug}/tracking` and `/hidden` | no body; the state is the method and the URL |
 | The screens | `web/src/app/_components/job-actions.tsx` | the one client component in the job screens |
 
 `JobInterest` implements `IUserOwned`, which is all it takes to pick up the global query filter and
 the write-side ownership guard; `UserScopingModelTests` fails over an entity that claims the
-interface without the filter. Two booleans rather than one state: following is "come back to this",
-hiding is "stop showing me this", and a job can be both.
+interface without the filter. Two independent facts rather than one state: the stage is "where
+this process is", hiding is "stop showing me this", and a job can be both at once.
+
+There is no separate "following" flag. `Stage` being set *is* following — the provider's own
+model, where a job is in "Minhas vagas" with a stage or is not in the list — so the `tracked` the
+API still answers with is derived, not stored.
 
 The row survives being emptied — it is where the pipeline card hangs, and where the outbox's
 delivery state already does — but an undo never *creates* one, so clearing a flag nobody set writes
@@ -666,12 +670,13 @@ Reasons and alternatives are in [adr/0020](adr/0020-following-and-hiding-a-job.m
 
 ## The hidden-job outbox
 
-Hiding is forwarded to the provider; following is not. `PUT /eu/vagas/{slug}` puts a job into a
-pipeline *with a stage* and its `DELETE` takes the process history with it, so a local "deixar de
-seguir" sent there would destroy, in a real account, a record this application cannot yet display.
-The stage is phase 4's, and so is the call that writes it. The asymmetry is in the schema — there
-is a `HiddenDelivered` column and no `TrackedDelivered` — so following has nowhere to be queued
-even by accident.
+Hiding is forwarded to the provider; the stage is not, yet. `PUT /eu/vagas/{slug}` would take it
+and its `DELETE` takes the process history with the job, so the queue for the stage needs a shape
+of its own — `HiddenDelivered` reconciles one boolean, a stage is five values plus an outcome —
+and it brings an interaction to handle deliberately: `etapa=encerrada` also hides the job at the
+provider, so delivering it changes what `HiddenDelivered` means. The asymmetry is in the schema —
+there is a `HiddenDelivered` column and no `StageDelivered` — so a stage has nowhere to be queued
+even by accident, and the board says it is local.
 
 | Piece | Where | What it decides |
 | --- | --- | --- |
@@ -715,6 +720,46 @@ without them. Only `Failed` is drawn — a pending delivery resolves itself insi
 pressing a button again.
 
 Reasons and alternatives are in [adr/0021](adr/0021-the-hidden-job-outbox.md).
+
+## The pipeline and its history
+
+The five stages are the provider's, under English names: `Saved`, `Applied`, `InProcess`, `Offer`,
+`Closed`, with six outcomes that only `Closed` accepts. Mapping one to one is what will make the
+delivery a translation of the word and never of the meaning.
+
+| Piece | Where | What it decides |
+| --- | --- | --- |
+| The stages | `PipelineStage`, `PipelineOutcome`, `PipelineStages.Board` | the vocabulary and the column order |
+| The move | `JobInterest.MoveTo` / `AddNote` | what changed, and the history row it produced |
+| The history | `JobInterestEvent` | a stage change or a note, with when it happened |
+| The writes | `IJobInterestStore.MoveAsync` / `AddNoteAsync` | the row and its history row, in one transaction |
+| The board | `IPipelineStore` / `PipelineStore` | five columns, always, bounded and counted |
+| The routes | `PUT /jobs/{slug}/stage`, `POST /jobs/{slug}/events`, `GET /pipeline` | a value set, a row appended, a projection read |
+| The screens | `web/src/app/processos`, `_components/pipeline-note-form.tsx` | the board, and writing in a process |
+
+Any stage may follow any other: a process called off and reopened, or an offer that went back to
+interviews, is a thing that happens, and a state machine refusing it would model how hiring is
+supposed to work rather than how it does.
+
+A note is not a move. Sending the current stage again *with* a note records the note and leaves
+the column's clock alone, which keeps the history from filling with "Aplicada → Aplicada" every
+time somebody writes down a phone call. The one exception recorded as a move with the same stage
+on both sides is correcting a closed process's outcome: "sem resposta" turning out to have been
+"não passei" moves nothing and is still worth a row.
+
+A note about a job that is not on the board is a 409 and not a row — the job exists, and "save it
+first" is a different sentence from "no such job". It is the one write here that refuses rather
+than creating the interest row it is missing.
+
+`JobInterestEvent` carries its own `UserId` as well as its parent's: a child reachable only
+through its parent is a row the global query filter cannot see. The history is append-only and
+**survives leaving the pipeline**, where the provider's own call destroys it.
+
+The board reads live columns oldest first and `Closed` newest first — a live column is a queue and
+the closed one is a log — and is capped at 500 cards with the total counted before the cap, so a
+board that was cut says so.
+
+Reasons and alternatives are in [adr/0022](adr/0022-the-pipeline-and-its-history.md).
 
 ## The audit trail
 

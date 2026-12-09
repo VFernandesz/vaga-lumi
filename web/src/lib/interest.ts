@@ -11,13 +11,21 @@
  */
 
 import { CSRF_HEADER, fetchAntiforgeryToken } from "@/lib/antiforgery";
+import {
+  isStage,
+  stageBody,
+  writePipeline,
+  type PipelineStage,
+  type StageChange,
+  type WriteResult,
+} from "@/lib/pipeline";
 
 /**
  * Whether the provider has been told about the hiding.
  *
- * Only hiding is forwarded: the provider's "Minhas vagas" carries a pipeline
- * stage and removing a job from it takes the process history along, so
- * following stays here until the pipeline exists to own it.
+ * Only hiding is forwarded so far. The provider's "Minhas vagas" carries the
+ * stage, and removing a job from it takes the process history along, so the
+ * queue for the stage needs a shape of its own and gets one in its own change.
  *
  * `Failed` is the one a screen has to show. A job hidden here and still showing
  * in the Rebase panel is a difference the reader will notice, and a button that
@@ -29,7 +37,15 @@ const SYNC_STATES: readonly InterestSync[] = ["Settled", "Pending", "Failed"];
 
 /** What this reader has decided about a job. The same shape the API sends. */
 export type JobInterest = {
+  /** Whether the job is in the pipeline, which is `stage` being set. */
   tracked: boolean;
+  /** Where the process is, or `null` for a job that is not in the pipeline. */
+  stage: PipelineStage | null;
+  /** When the current stage began, which may be a date the reader back-dated. */
+  stageSince: string | null;
+  /** How it ended. Only ever set together with `Closed`. */
+  outcome: string | null;
+  /** When the job entered the pipeline, which does not reset when it moves. */
   trackedAt: string | null;
   hidden: boolean;
   hiddenAt: string | null;
@@ -41,6 +57,9 @@ export type JobInterest = {
 /** A job nobody has decided anything about, which is also an undone decision. */
 export const NO_INTEREST: JobInterest = {
   tracked: false,
+  stage: null,
+  stageSince: null,
+  outcome: null,
   trackedAt: null,
   hidden: false,
   hiddenAt: null,
@@ -123,8 +142,20 @@ export function readInterest(value: unknown): JobInterest | "unreadable" {
     return "unreadable";
   }
 
+  // As strict as the booleans, and for the same reason: a stage this app does
+  // not know would be drawn as "not in the pipeline", which is a wrong answer
+  // about where somebody's process stands rather than a missing one.
+  const stage = row.stage ?? null;
+
+  if (stage !== null && !isStage(stage)) {
+    return "unreadable";
+  }
+
   return {
     tracked: row.tracked,
+    stage,
+    stageSince: text(row.stageSince),
+    outcome: text(row.outcome),
     trackedAt: text(row.trackedAt),
     hidden: row.hidden,
     hiddenAt: text(row.hiddenAt),
@@ -209,4 +240,33 @@ export async function sendInterest(
 
 function text(value: unknown): string | null {
   return typeof value === "string" && value !== "" ? value : null;
+}
+
+/**
+ * Moves a process, and reads back the decision the move left behind.
+ *
+ * Shares the request with the rest of the pipeline's writes and the answer with
+ * the four decision routes: the API replies with the same interest shape either
+ * way, so a screen that has just moved a card can draw it without asking again.
+ */
+export async function sendStage(
+  slug: string,
+  change: StageChange,
+  fetchImpl: typeof fetch = fetch,
+): Promise<WriteResult<JobInterest>> {
+  const result = await writePipeline(
+    `/api/jobs/${encodeURIComponent(slug)}/stage`,
+    "PUT",
+    stageBody(change),
+    fetchImpl,
+    readInterest,
+  );
+
+  if (result.kind === "failed") {
+    return result;
+  }
+
+  return result.value === "unreadable"
+    ? { kind: "failed", reason: "failed" }
+    : { kind: "done", value: result.value };
 }

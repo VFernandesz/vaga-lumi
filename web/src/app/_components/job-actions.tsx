@@ -5,10 +5,11 @@ import { useState, useTransition } from "react";
 
 import {
   sendInterest,
+  sendStage,
   toggleOf,
-  type InterestFailure,
   type JobInterest,
 } from "@/lib/interest";
+import { OUTCOMES, STAGES, type PipelineStage, type WriteFailure } from "@/lib/pipeline";
 
 type Props = {
   slug: string;
@@ -23,26 +24,28 @@ type Props = {
   leavesTheList?: boolean;
 };
 
-const MESSAGES: Record<InterestFailure, string> = {
+const MESSAGES: Record<WriteFailure, string> = {
   // Trying again cannot work, so it is not offered. A sync round can drop a job
   // between the page being drawn and a button being pressed.
   missing: "Esta vaga não está mais no catálogo.",
+  notInPipeline: "Salve a vaga antes de mexer no processo.",
   failed: "Não foi possível salvar. Tente de novo.",
 };
 
 /**
- * Following and hiding, from either screen.
+ * Saving a job, moving its process, and hiding it — from either screen.
  *
  * The only client component in the job screens, and it is one because these are
- * the only two things on them that change state. The decision it draws comes
- * from the server; what the API answers replaces it, so the button never shows a
- * state nobody recorded. `router.refresh()` then re-renders the server component
- * around it, which is what makes a hidden job leave the list it was in.
+ * the only things on them that change state. What it draws comes from the
+ * server; what the API answers replaces it, so a control never shows a state
+ * nobody recorded. `router.refresh()` then re-renders the server component
+ * around it, which is what makes a hidden job leave the list it was in and a
+ * moved card land in its new column.
  */
 export function JobActions({ slug, interest, leavesTheList = false }: Props) {
   const router = useRouter();
   const [state, setState] = useState(interest);
-  const [failure, setFailure] = useState<InterestFailure | null>(null);
+  const [failure, setFailure] = useState<WriteFailure | null>(null);
   const [pending, startTransition] = useTransition();
 
   function decide(what: "tracked" | "hidden") {
@@ -58,28 +61,86 @@ export function JobActions({ slug, interest, leavesTheList = false }: Props) {
 
       setState(result.interest);
 
-      // The screen around this button was rendered against the old decision: the
-      // list has to drop a job just hidden, and the page has to stop offering to
+      // The screen around this was rendered against the old decision: the list
+      // has to drop a job just hidden, and the page has to stop offering to
       // hide one already hidden.
+      router.refresh();
+    });
+  }
+
+  function move(stage: PipelineStage, outcome?: string | null) {
+    startTransition(async () => {
+      setFailure(null);
+
+      const result = await sendStage(slug, { stage, outcome });
+
+      if (result.kind === "failed") {
+        setFailure(result.reason);
+        return;
+      }
+
+      setState(result.value);
       router.refresh();
     });
   }
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <button
-        type="button"
-        onClick={() => decide("tracked")}
-        disabled={pending}
-        aria-pressed={state.tracked}
-        className={`rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-60 ${
-          state.tracked
-            ? "border-sky-300 bg-sky-50 text-sky-800"
-            : "border-slate-300 text-slate-700 hover:bg-slate-50"
-        }`}
-      >
-        {state.tracked ? "Seguindo" : "Seguir"}
-      </button>
+      {state.stage === null ? (
+        <button
+          type="button"
+          onClick={() => decide("tracked")}
+          disabled={pending}
+          className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+        >
+          Salvar
+        </button>
+      ) : (
+        <>
+          <label className="flex items-center gap-1.5 text-sm text-slate-700">
+            <span className="sr-only">Etapa</span>
+            <select
+              value={state.stage}
+              onChange={(event) => move(event.target.value as PipelineStage)}
+              disabled={pending}
+              aria-label="Etapa"
+              className="rounded-md border border-sky-300 bg-sky-50 px-2 py-1.5 text-sm font-medium text-sky-900 disabled:opacity-60"
+            >
+              {STAGES.map((stage) => (
+                <option key={stage.value} value={stage.value}>
+                  {stage.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {state.stage === "Closed" ? (
+            <select
+              value={state.outcome ?? ""}
+              onChange={(event) => move("Closed", event.target.value || null)}
+              disabled={pending}
+              aria-label="Desfecho"
+              className="rounded-md border border-slate-300 px-2 py-1.5 text-sm text-slate-700 disabled:opacity-60"
+            >
+              <option value="">Sem desfecho</option>
+              {OUTCOMES.map((outcome) => (
+                <option key={outcome.value} value={outcome.value}>
+                  {outcome.label}
+                </option>
+              ))}
+            </select>
+          ) : null}
+
+          <button
+            type="button"
+            onClick={() => decide("tracked")}
+            disabled={pending}
+            className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+          >
+            Tirar da lista
+          </button>
+        </>
+      )}
 
       <button
         type="button"

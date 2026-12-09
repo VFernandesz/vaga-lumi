@@ -20,6 +20,9 @@ public sealed class JobInterestTests
         Assert.Equal(User, interest.UserId);
         Assert.Equal(Job, interest.JobId);
         Assert.False(interest.Tracked);
+        Assert.Null(interest.Stage);
+        Assert.Null(interest.StageSince);
+        Assert.Null(interest.Outcome);
         Assert.False(interest.Hidden);
         Assert.Null(interest.TrackedAt);
         Assert.Null(interest.HiddenAt);
@@ -39,16 +42,30 @@ public sealed class JobInterestTests
             Now));
     }
 
+    /// <summary>
+    /// Following is the first stage, and the row that records arriving at it. There is no
+    /// "followed with no stage" to get into.
+    /// </summary>
     [Fact]
-    public void Track_Records_WhenItStarted()
+    public void Track_Puts_TheJobAtTheFirstStage()
     {
         var interest = JobInterest.For(User, Job, Now);
 
-        Assert.True(interest.Apply(JobInterestAction.Track, Now.AddHours(1)));
+        var change = interest.Apply(JobInterestAction.Track, Now.AddHours(1));
+
+        Assert.True(change.Changed);
         Assert.True(interest.Tracked);
+        Assert.Equal(PipelineStage.Saved, interest.Stage);
+        Assert.Equal(Now.AddHours(1), interest.StageSince);
         Assert.Equal(Now.AddHours(1), interest.TrackedAt);
         Assert.Equal(Now.AddHours(1), interest.UpdatedAt);
         Assert.False(interest.IsEmpty);
+
+        var written = Assert.IsType<JobInterestEvent>(change.Event);
+
+        Assert.Equal(JobInterestEventKind.StageChange, written.Kind);
+        Assert.Null(written.FromStage);
+        Assert.Equal(PipelineStage.Saved, written.ToStage);
     }
 
     [Fact]
@@ -56,7 +73,7 @@ public sealed class JobInterestTests
     {
         var interest = JobInterest.For(User, Job, Now);
 
-        Assert.True(interest.Apply(JobInterestAction.Hide, Now.AddHours(1)));
+        Assert.True(interest.Apply(JobInterestAction.Hide, Now.AddHours(1)).Changed);
         Assert.True(interest.Hidden);
         Assert.Equal(Now.AddHours(1), interest.HiddenAt);
         Assert.False(interest.IsEmpty);
@@ -74,8 +91,8 @@ public sealed class JobInterestTests
     {
         var interest = JobInterest.For(User, Job, Now);
 
-        Assert.True(interest.Apply(action, Now.AddHours(1)));
-        Assert.False(interest.Apply(action, Now.AddHours(2)));
+        Assert.True(interest.Apply(action, Now.AddHours(1)).Changed);
+        Assert.False(interest.Apply(action, Now.AddHours(2)).Changed);
         Assert.Equal(Now.AddHours(1), interest.UpdatedAt);
     }
 
@@ -86,21 +103,27 @@ public sealed class JobInterestTests
     {
         var interest = JobInterest.For(User, Job, Now);
 
-        Assert.False(interest.Apply(action, Now.AddHours(1)));
+        Assert.False(interest.Apply(action, Now.AddHours(1)).Changed);
         Assert.Equal(Now, interest.UpdatedAt);
         Assert.True(interest.IsEmpty);
     }
 
     [Fact]
-    public void Untrack_Clears_TheTimestampWithTheFlag()
+    public void Untrack_Takes_TheJobOffTheBoard()
     {
         var interest = JobInterest.For(User, Job, Now);
         interest.Apply(JobInterestAction.Track, Now);
 
-        Assert.True(interest.Apply(JobInterestAction.Untrack, Now.AddHours(1)));
+        var change = interest.Apply(JobInterestAction.Untrack, Now.AddHours(1));
+
+        Assert.True(change.Changed);
         Assert.False(interest.Tracked);
+        Assert.Null(interest.Stage);
+        Assert.Null(interest.StageSince);
         Assert.Null(interest.TrackedAt);
         Assert.Equal(Now.AddHours(1), interest.UpdatedAt);
+        Assert.Equal(PipelineStage.Saved, change.Event?.FromStage);
+        Assert.Null(change.Event?.ToStage);
     }
 
     [Fact]
@@ -109,14 +132,14 @@ public sealed class JobInterestTests
         var interest = JobInterest.For(User, Job, Now);
         interest.Apply(JobInterestAction.Hide, Now);
 
-        Assert.True(interest.Apply(JobInterestAction.Unhide, Now.AddHours(1)));
+        Assert.True(interest.Apply(JobInterestAction.Unhide, Now.AddHours(1)).Changed);
         Assert.False(interest.Hidden);
         Assert.Null(interest.HiddenAt);
     }
 
     /// <summary>
-    /// Following and hiding are independent, which is the whole reason they are two flags. A
-    /// process that ended badly is followed and hidden at once.
+    /// The stage and the hiding are independent, which is the whole reason they are two fields. A
+    /// process that ended badly is on the board and hidden at once.
     /// </summary>
     [Fact]
     public void Following_And_Hiding_DoNotDisturbEachOther()

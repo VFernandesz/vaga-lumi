@@ -26,4 +26,32 @@ public interface IJobInterestStore
         string slug,
         JobInterestAction action,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Moves one job's process, writing the history row the move produced.
+    /// </summary>
+    /// <remarks>
+    /// The row and its history row are saved in one transaction, the way
+    /// <see cref="IAuditTrail"/> stages an audit line with the change it describes
+    /// (<c>docs/adr/0008</c>): a stage that moved without a history row would be a board that
+    /// cannot say when it moved, and the first thing anybody would ask of it is exactly that.
+    /// </remarks>
+    /// <returns>
+    /// The resulting state, or <see langword="null"/> when no job has that slug.
+    /// </returns>
+    public Task<JobInterestApplied?> MoveAsync(
+        string slug,
+        PipelineMove move,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Writes something in one process's history without moving it.
+    /// </summary>
+    /// <returns>
+    /// What was written, or why it was not: a slug nobody has, or a job that is not on the board.
+    /// </returns>
+    public Task<PipelineNoteWritten> AddNoteAsync(
+        string slug,
+        PipelineNote note,
+        CancellationToken cancellationToken);
 }

@@ -16,6 +16,9 @@ import {
 /** A job nobody has decided anything about, as the API sends it. */
 const NOTHING_DECIDED = {
   tracked: false,
+  stage: null,
+  stageSince: null,
+  outcome: null,
   trackedAt: null,
   hidden: false,
   hiddenAt: null,
@@ -62,6 +65,7 @@ describe("parseFilters", () => {
         skill: "dotnet",
         nivel: "pleno",
         contrato: "pj",
+        etapa: "processo",
         situacao: "todas",
         ocultas: "1",
         pagina: "3",
@@ -71,6 +75,7 @@ describe("parseFilters", () => {
       skill: "dotnet",
       seniority: "Mid",
       hiringModel: "Pj",
+      stage: "InProcess",
       situation: "todas",
       includeHidden: true,
       page: 3,
@@ -268,6 +273,9 @@ describe("readPage, on a decision", () => {
           ...ROW,
           interest: {
             tracked: true,
+            stage: "Saved" as const,
+            stageSince: "2026-12-08T12:00:00+00:00",
+            outcome: null,
             trackedAt: "2026-12-08T12:00:00+00:00",
             hidden: false,
             hiddenAt: null,
@@ -283,6 +291,9 @@ describe("readPage, on a decision", () => {
 
     expect(page?.items[0]?.interest).toEqual({
       tracked: true,
+      stage: "Saved" as const,
+      stageSince: "2026-12-08T12:00:00+00:00",
+      outcome: null,
       trackedAt: "2026-12-08T12:00:00+00:00",
       hidden: false,
       hiddenAt: null,

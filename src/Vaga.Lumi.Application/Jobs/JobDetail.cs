@@ -68,6 +68,26 @@ public sealed record JobDetail
 
     /// <inheritdoc cref="JobListing.Interest"/>
     public required JobInterestState Interest { get; init; }
+
+    /// <summary>
+    /// The newest rows of this process's history, most recent first.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Empty for a job that is not on the board, and for one that is but has had nothing said
+    /// about it yet. Bounded by <see cref="MaxEvents"/>, the same window the provider shows:
+    /// enough to read a process's shape, and a fixed cost for a page that already carries an
+    /// advert.
+    /// </para>
+    /// <para>
+    /// On the detail and not on the list, for the reason the advert is: twenty cards would each
+    /// bring twenty rows to draw a title.
+    /// </para>
+    /// </remarks>
+    public IReadOnlyList<PipelineEventView> Events { get; init; } = [];
+
+    /// <summary>How many history rows the page carries. The provider's window.</summary>
+    public const int MaxEvents = 20;
 }
 
 /// <summary>One of a job's skill tags, with how much the job said it mattered.</summary>

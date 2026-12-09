@@ -1,4 +1,5 @@
 using Vaga.Lumi.Domain.Catalog;
+using Vaga.Lumi.Domain.Interests;
 using Vaga.Lumi.Domain.Skills;
 
 namespace Vaga.Lumi.Application.Jobs;
@@ -100,6 +101,16 @@ public sealed record JobListQuery
 
     /// <summary>Null for every status.</summary>
     public JobStatus? Status { get; init; }
+
+    /// <summary>
+    /// Only the jobs at this pipeline stage.
+    /// </summary>
+    /// <remarks>
+    /// A filter on the reader's own decision rather than on the catalogue, which is what makes it
+    /// worth having here as well as on the board: "as vagas em processo que ainda estão abertas"
+    /// is a question about both halves, and the board cannot ask the catalogue's half.
+    /// </remarks>
+    public PipelineStage? Stage { get; init; }
 
     /// <summary>
     /// Whether to include the jobs this reader has hidden.
