@@ -21,15 +21,19 @@ import {
 } from "@/lib/pipeline";
 
 /**
- * Whether the provider has been told about the hiding.
+ * Whether the provider has been told what this reader decided.
  *
- * Only hiding is forwarded so far. The provider's "Minhas vagas" carries the
- * stage, and removing a job from it takes the process history along, so the
- * queue for the stage needs a shape of its own and gets one in its own change.
+ * One value for the stage and the hiding together, because that is how they are
+ * delivered: a pass brings the whole row in line, so there is one queue, one
+ * failure and one answer to "did it get there".
  *
- * `Failed` is the one a screen has to show. A job hidden here and still showing
- * in the Rebase panel is a difference the reader will notice, and a button that
- * said nothing about it would have lied.
+ * `Failed` is the one a screen has to show. A job saved here and missing from
+ * "Minhas vagas", or hidden here and still showing in the Rebase panel, is a
+ * difference the reader will notice, and a button that said nothing about it
+ * would have lied.
+ *
+ * The history is not forwarded. A note is an event rather than a state, so it
+ * needs bookkeeping of its own; until then the history is local and complete.
  */
 export type InterestSync = "Settled" | "Pending" | "Failed";
 
@@ -166,6 +170,36 @@ export function readInterest(value: unknown): JobInterest | "unreadable" {
 
 function isSync(value: unknown): value is InterestSync {
   return SYNC_STATES.includes(value as InterestSync);
+}
+
+/**
+ * What to say about the forwarding, or nothing.
+ *
+ * Silent for an ordinary `Pending`: a decision on its way resolves itself within
+ * the poll interval, and a badge on every freshly saved job would be noise that
+ * teaches people to ignore the one that matters.
+ *
+ * Two things are worth saying. `Failed` means this instance has stopped trying,
+ * and nothing offers a retry alongside it — a job the provider no longer knows,
+ * a request it refuses and a spent attempt budget are fixed by none of them. A
+ * full list is the exception that has to be named while still `Pending`: it
+ * never becomes `Failed`, because waiting is the right response and the decision
+ * is perfectly good, but waiting alone will not fix it either. Nobody would
+ * guess that from silence.
+ *
+ * Checked before `sync` on purpose. A full list is reported as pending, so a
+ * function that asked about `sync` first would say nothing at all.
+ */
+export function syncNote(interest: JobInterest): string | null {
+  if (interest.syncFailure === "ListFull") {
+    return "Sua lista na Rebase está cheia: tire uma vaga de lá para esta subir.";
+  }
+
+  if (interest.sync === "Failed") {
+    return "Registrado só aqui: não foi possível avisar a Rebase.";
+  }
+
+  return null;
 }
 
 /**

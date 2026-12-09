@@ -64,18 +64,23 @@ public sealed class InterestOutboxStoreTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// Following writes a row and queues nothing, which is the whole of the decision taken in this
-    /// change: the provider's "Minhas vagas" carries a pipeline stage and its removal takes the
-    /// process history with it. Without this test, a star on a card could start writing to a real
-    /// account and no assertion would notice.
+    /// A followed job is due with its slug too, and the row the worker gets back says which half
+    /// is behind. Both halves share one queue and one attempt counter, so a test that only ever
+    /// queued a hide would never have exercised the other one.
     /// </summary>
     [Fact]
-    public async Task A_FollowedJob_IsNotDueAtAll()
+    public async Task A_FollowedJob_IsDueWithItsSlug()
     {
         var reader = await SeedUserAsync();
         await ApplyAsync(reader, "go-dev", JobInterestAction.Track);
 
-        Assert.Empty(await ListDueAsync(reader));
+        var due = await ListDueAsync(reader);
+
+        var row = Assert.Single(due);
+        Assert.Equal("go-dev", row.Slug);
+        Assert.Equal(PipelineStage.Saved, row.Interest.Stage);
+        Assert.True(row.Interest.StagePending);
+        Assert.False(row.Interest.HiddenPending);
     }
 
     [Fact]
@@ -85,7 +90,7 @@ public sealed class InterestOutboxStoreTests : IAsyncLifetime
         await HideAsync(reader, "settled");
 
         await MutateAsync(reader, "settled", interest =>
-            interest.RecordDelivered(hiddenAsSent: true, Now));
+            interest.RecordHiddenDelivered(hiddenAsSent: true, Now));
 
         Assert.Empty(await ListDueAsync(reader));
     }
@@ -183,7 +188,7 @@ public sealed class InterestOutboxStoreTests : IAsyncLifetime
         await HideAsync(waiting, "one");
         await HideAsync(settled, "two");
         await MutateAsync(settled, "two", interest =>
-            interest.RecordDelivered(hiddenAsSent: true, Now));
+            interest.RecordHiddenDelivered(hiddenAsSent: true, Now));
 
         using var context = CreateContext(null);
         var targets = await new InterestOutboxTargets(context, new FakeTimeProvider(Now))
@@ -210,7 +215,7 @@ public sealed class InterestOutboxStoreTests : IAsyncLifetime
             var store = new InterestOutboxStore(context, new FakeTimeProvider(Now));
             var due = await store.ListDueAsync(10, TestContext.Current.CancellationToken);
 
-            due[0].Interest.RecordDelivered(hiddenAsSent: true, Now.AddSeconds(1));
+            due[0].Interest.RecordHiddenDelivered(hiddenAsSent: true, Now.AddSeconds(1));
 
             await store.SaveAsync(TestContext.Current.CancellationToken);
         }

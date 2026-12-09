@@ -74,9 +74,10 @@ row the global query filter cannot see, which is the shape of every one of these
 Editing and deleting a note are the provider's `/historico/{evento}` shape and are not here yet;
 for now a mistake is corrected by another note, which is the behaviour that cannot lose anything.
 
-**The history survives leaving the pipeline.** The provider's `DELETE /eu/vagas/{slug}` takes the
-process history with it. This one cannot: the only thing standing between a misclick and the
-record of four interviews would be how carefully somebody aimed.
+**The history survives leaving the pipeline.** The provider does not document what its
+`DELETE /eu/vagas/{slug}` does with the process history, and an undocumented answer is not one to
+build on. This side keeps its own either way: the only thing standing between a misclick and the
+record of four interviews should not be how carefully somebody aimed.
 
 ### A note is not a move
 
@@ -108,6 +109,8 @@ so rather than quietly being a different board.
 
 ### The stage stays local in this change
 
+> Superseded by [0023](0023-delivering-the-pipeline-stage.md), which delivers it.
+
 `PUT`/`DELETE /eu/vagas/{slug}` is not called yet. The queue for the stage needs a shape of its
 own — `HiddenDelivered` reconciles one boolean, and a stage is five values plus an outcome — and
 it brings an interaction worth handling deliberately rather than in passing: **`encerrada` hides
@@ -116,8 +119,8 @@ the stage is local, which is the one thing a half-delivered feature must not be 
 
 ## Consequences
 
-- The provider's panel and this board will agree stage for stage when the delivery lands, with no
-  mapping table to keep in step.
+- The provider's panel and this board agree stage for stage now that the delivery has landed
+  ([0023](0023-delivering-the-pipeline-stage.md)), with no mapping table to keep in step.
 - A dropped column in a migration, which is cheap now and would not be after the first release.
 - Moving a process writes two rows in one transaction, which is the same discipline the audit
   trail uses (`docs/adr/0008`): there is no stage that moved without the history saying when.

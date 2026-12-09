@@ -309,11 +309,11 @@ public sealed record JobSkillResponse(string Name, string Importance);
 /// decided anything about is two falses, which is also what an undone decision leaves behind.
 /// </para>
 /// <para>
-/// <paramref name="Sync"/> is about hiding and nothing else, because hiding is the only decision
-/// forwarded to the provider. It is sent rather than kept internal so a screen can stop claiming
-/// something happened that did not: a job hidden here and still showing in the Rebase panel is a
-/// difference the person is going to notice, and a button that lied about it is worse than one
-/// that says it could not.
+/// <paramref name="Sync"/> covers the row rather than one decision on it: the stage and the hiding
+/// are forwarded together and share a queue. It is sent rather than kept internal so a screen can
+/// stop claiming something happened that did not — a job saved here and missing from "Minhas
+/// vagas", or hidden here and still showing in the Rebase panel, is a difference the person is
+/// going to notice, and a button that lied about it is worse than one that says it could not.
 /// </para>
 /// </remarks>
 /// <param name="Tracked">
@@ -334,7 +334,8 @@ public sealed record JobSkillResponse(string Name, string Importance);
 /// <param name="Hidden">Whether the job is hidden from their list.</param>
 /// <param name="HiddenAt">When it was hidden, or <see langword="null"/>.</param>
 /// <param name="Sync">
-/// <c>Settled</c>, <c>Pending</c> or <c>Failed</c> — whether the provider has been told.
+/// <c>Settled</c>, <c>Pending</c> or <c>Failed</c> — whether the provider has been told. One value
+/// for the stage and the hiding together, which is how they are delivered.
 /// </param>
 /// <param name="SyncFailure">
 /// Why the last attempt to tell it failed, or <see langword="null"/> when none has. Present while

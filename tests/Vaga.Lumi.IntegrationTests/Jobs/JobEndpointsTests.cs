@@ -503,19 +503,21 @@ public sealed class JobEndpointsTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// Following is never forwarded, so it is settled the moment it is recorded. The two
-    /// decisions sharing one response shape is what makes this worth asserting: it would be easy
-    /// for the star to inherit the star-shaped lie.
+    /// Following is forwarded too, so saving a job answers that the provider still has to be told.
+    /// The two decisions share one response shape, which is what makes this worth asserting on its
+    /// own: a stage that reported itself settled the moment it was written down would be claiming
+    /// a delivery nobody had attempted.
     /// </summary>
     [Fact]
-    public async Task Following_Answers_ThatThereIsNothingToForward()
+    public async Task Following_Answers_ThatThereIsSomethingToForward()
     {
         var reader = await SeedUserAsync();
         await SeedJobAsync("fresh");
 
         var (_, interest) = await DecideAsync(reader, "fresh", HttpMethod.Put, "tracking");
 
-        Assert.Equal("Settled", interest.GetProperty("sync").GetString());
+        Assert.Equal("Pending", interest.GetProperty("sync").GetString());
+        Assert.Equal(JsonValueKind.Null, interest.GetProperty("syncFailure").ValueKind);
     }
 
     [Theory]

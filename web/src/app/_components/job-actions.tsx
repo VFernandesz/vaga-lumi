@@ -6,6 +6,7 @@ import { useState, useTransition } from "react";
 import {
   sendInterest,
   sendStage,
+  syncNote,
   toggleOf,
   type JobInterest,
 } from "@/lib/interest";
@@ -47,6 +48,7 @@ export function JobActions({ slug, interest, leavesTheList = false }: Props) {
   const [state, setState] = useState(interest);
   const [failure, setFailure] = useState<WriteFailure | null>(null);
   const [pending, startTransition] = useTransition();
+  const note = syncNote(state);
 
   function decide(what: "tracked" | "hidden") {
     startTransition(async () => {
@@ -158,25 +160,13 @@ export function JobActions({ slug, interest, leavesTheList = false }: Props) {
         </span>
       )}
 
-      {state.sync === "Failed" ? (
-        <span className="text-sm text-amber-700">{NOT_FORWARDED}</span>
-      ) : null}
+      {note === null ? null : (
+        <span className="text-sm text-amber-700">{note}</span>
+      )}
     </div>
   );
 }
 
-/**
- * Shown when the decision was recorded here and will not reach the provider.
- *
- * Only for `Failed`, never for `Pending`: a decision on its way resolves itself
- * within the poll interval, and a badge on every freshly hidden job would be
- * noise that teaches people to ignore the one that matters.
- *
- * It does not offer a retry. The reasons a delivery is abandoned are a job the
- * provider no longer knows, a request it refuses, and an attempt budget spent
- * on an outage — pressing a button again fixes none of them.
- */
-const NOT_FORWARDED = "Oculta só aqui: não foi possível avisar a Rebase.";
 
 /**
  * What the hide button says.

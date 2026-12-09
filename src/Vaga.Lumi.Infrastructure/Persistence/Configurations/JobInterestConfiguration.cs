@@ -58,6 +58,17 @@ internal sealed class JobInterestConfiguration : IEntityTypeConfiguration<JobInt
             .HasConversion<string>()
             .HasMaxLength(16);
 
+        // What the provider was last told, in the same text form and with the same lengths as the
+        // decided values above. Nullable for the same reason they are: no stage is "not in the
+        // provider's list", which is a value and not a gap.
+        builder.Property(interest => interest.StageDelivered)
+            .HasConversion<string>()
+            .HasMaxLength(16);
+
+        builder.Property(interest => interest.OutcomeDelivered)
+            .HasConversion<string>()
+            .HasMaxLength(16);
+
         builder.Property(interest => interest.HiddenDelivered).IsRequired();
         builder.Property(interest => interest.DeliveryAttempts).IsRequired();
 
