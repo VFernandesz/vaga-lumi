@@ -80,7 +80,14 @@ internal sealed class JobListStore : IJobListStore
                         row.Interest.Tracked,
                         row.Interest.TrackedAt,
                         row.Interest.Hidden,
-                        row.Interest.HiddenAt),
+                        row.Interest.HiddenAt,
+                        // Computed by the database, because that is where this projection runs.
+                        // Both are comparisons between columns, which translate; the enum they
+                        // feed is derived in C# on the way out.
+                        row.Interest.Hidden != row.Interest.HiddenDelivered,
+                        row.Interest.Hidden != row.Interest.HiddenDelivered
+                            && row.Interest.DeliveryDueAt == null,
+                        row.Interest.DeliveryFailure),
             })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);

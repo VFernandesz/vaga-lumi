@@ -143,7 +143,9 @@ internal static class JobEndpoints
         interest.Tracked,
         interest.TrackedAt,
         interest.Hidden,
-        interest.HiddenAt);
+        interest.HiddenAt,
+        interest.Sync.ToString(),
+        interest.DeliveryFailure?.ToString());
 
     /// <summary>
     /// One job as the wire sees it.

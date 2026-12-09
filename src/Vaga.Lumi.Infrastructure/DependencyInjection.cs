@@ -84,7 +84,14 @@ public static class DependencyInjection
         services.AddScoped<IJobDetailStore, JobDetailStore>();
         services.AddScoped<IJobInterestStore, JobInterestStore>();
         services.AddScoped<ISyncRunStore, SyncRunStore>();
+        services.AddScoped<IInterestOutbox, InterestOutboxStore>();
+        services.AddScoped<IInterestOutboxTargets, InterestOutboxTargets>();
+
+        // The one place a stored token is decrypted. Both of the sources below hold it rather than
+        // repeating the lookup, which is what keeps security rule 2 a property of one file.
+        services.AddScoped<CurrentUserRebaseToken>();
         services.AddScoped<ICatalogSource, CurrentUserCatalogSource>();
+        services.AddScoped<IInterestPublisher, CurrentUserInterestPublisher>();
         services.AddScoped<ICatalogSyncTargets, CatalogSyncTargets>();
 
         // Stateless: a singleton. It takes no identity and no connection, so there is nothing per

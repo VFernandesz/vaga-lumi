@@ -358,10 +358,11 @@ public sealed class CatalogSyncTests : IAsyncLifetime, IDisposable
             NullLogger<RebaseCatalogClient>.Instance);
 
         var source = new CurrentUserCatalogSource(
-            context,
-            _protector,
-            catalog,
-            NullLogger<CurrentUserCatalogSource>.Instance);
+            new CurrentUserRebaseToken(
+                context,
+                _protector,
+                NullLogger<CurrentUserRebaseToken>.Instance),
+            catalog);
 
         return await new CatalogSynchronizer(
             source,

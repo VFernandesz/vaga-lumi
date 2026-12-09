@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using Vaga.Lumi.Application.Abstractions;
 using Vaga.Lumi.Infrastructure.Persistence;
 
 namespace Vaga.Lumi.IntegrationTests.Catalog;
@@ -28,7 +29,7 @@ public sealed class PostgresAdvisoryLockTests
     [Fact]
     public async Task Lock_IsGranted_WhenNobodyHoldsIt()
     {
-        await using var held = await _lock.TryAcquireAsync(TestContext.Current.CancellationToken);
+        await using var held = await _lock.TryAcquireAsync(SyncLockName.Catalog, TestContext.Current.CancellationToken);
 
         Assert.NotNull(held);
     }
@@ -41,13 +42,41 @@ public sealed class PostgresAdvisoryLockTests
     [Fact]
     public async Task Lock_Refuses_ASecondHolder()
     {
-        await using var first = await _lock.TryAcquireAsync(TestContext.Current.CancellationToken);
+        await using var first = await _lock.TryAcquireAsync(SyncLockName.Catalog, TestContext.Current.CancellationToken);
 
         Assert.NotNull(first);
 
-        var second = await _lock.TryAcquireAsync(TestContext.Current.CancellationToken);
+        var second = await _lock.TryAcquireAsync(SyncLockName.Catalog, TestContext.Current.CancellationToken);
 
         Assert.Null(second);
+    }
+
+    /// <summary>
+    /// Two names, two locks. Advisory locks share one namespace per database, so a mapping that
+    /// gave both jobs the same number would make the delivery pass — which runs every half-minute
+    /// — hold the catalogue round out, and a round hold every delivery up for its duration. The
+    /// failure is invisible except as work that mysteriously does not happen.
+    /// </summary>
+    [Fact]
+    public async Task Lock_Separates_TheJobsThatNameIt()
+    {
+        await using var catalog = await _lock.TryAcquireAsync(
+            SyncLockName.Catalog,
+            TestContext.Current.CancellationToken);
+
+        Assert.NotNull(catalog);
+
+        await using var delivery = await _lock.TryAcquireAsync(
+            SyncLockName.InterestDelivery,
+            TestContext.Current.CancellationToken);
+
+        Assert.NotNull(delivery);
+
+        // And the second name is a real lock of its own, not merely a different number that
+        // nothing contends for.
+        Assert.Null(await _lock.TryAcquireAsync(
+            SyncLockName.InterestDelivery,
+            TestContext.Current.CancellationToken));
     }
 
     /// <summary>
@@ -57,13 +86,13 @@ public sealed class PostgresAdvisoryLockTests
     [Fact]
     public async Task Lock_IsReleased_WhenTheHandleIsDisposed()
     {
-        var first = await _lock.TryAcquireAsync(TestContext.Current.CancellationToken);
+        var first = await _lock.TryAcquireAsync(SyncLockName.Catalog, TestContext.Current.CancellationToken);
 
         Assert.NotNull(first);
 
         await first.DisposeAsync();
 
-        await using var second = await _lock.TryAcquireAsync(TestContext.Current.CancellationToken);
+        await using var second = await _lock.TryAcquireAsync(SyncLockName.Catalog, TestContext.Current.CancellationToken);
 
         Assert.NotNull(second);
     }
@@ -75,17 +104,17 @@ public sealed class PostgresAdvisoryLockTests
     [Fact]
     public async Task Lock_Leaves_NothingBehind_WhenItIsRefused()
     {
-        await using (var first = await _lock.TryAcquireAsync(TestContext.Current.CancellationToken))
+        await using (var first = await _lock.TryAcquireAsync(SyncLockName.Catalog, TestContext.Current.CancellationToken))
         {
             Assert.NotNull(first);
 
             for (var attempt = 0; attempt < 3; attempt++)
             {
-                Assert.Null(await _lock.TryAcquireAsync(TestContext.Current.CancellationToken));
+                Assert.Null(await _lock.TryAcquireAsync(SyncLockName.Catalog, TestContext.Current.CancellationToken));
             }
         }
 
-        await using var after = await _lock.TryAcquireAsync(TestContext.Current.CancellationToken);
+        await using var after = await _lock.TryAcquireAsync(SyncLockName.Catalog, TestContext.Current.CancellationToken);
 
         Assert.NotNull(after);
     }

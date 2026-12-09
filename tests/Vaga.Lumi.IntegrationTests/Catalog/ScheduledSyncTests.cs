@@ -210,7 +210,7 @@ public sealed class ScheduledSyncTests : IAsyncLifetime, IDisposable
             _connectionString,
             NullLogger<PostgresAdvisoryLock>.Instance);
 
-        await using var held = await other.TryAcquireAsync(TestContext.Current.CancellationToken);
+        await using var held = await other.TryAcquireAsync(SyncLockName.Catalog, TestContext.Current.CancellationToken);
 
         Assert.NotNull(held);
 

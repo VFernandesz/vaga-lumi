@@ -301,16 +301,39 @@ public sealed record JobSkillResponse(string Name, string Importance);
 /// What this reader has decided about a job.
 /// </summary>
 /// <remarks>
+/// <para>
 /// The same shape in three places — each card, the job page, and the answer to each of the four
 /// action routes — so a screen that has just hidden a job can replace what it was showing with what
 /// it got back, rather than reconstructing it. Never null and never absent: a job nobody has
 /// decided anything about is two falses, which is also what an undone decision leaves behind.
+/// </para>
+/// <para>
+/// <paramref name="Sync"/> is about hiding and nothing else, because hiding is the only decision
+/// forwarded to the provider. It is sent rather than kept internal so a screen can stop claiming
+/// something happened that did not: a job hidden here and still showing in the Rebase panel is a
+/// difference the person is going to notice, and a button that lied about it is worse than one
+/// that says it could not.
+/// </para>
 /// </remarks>
+/// <param name="Tracked">Whether the reader is following the job.</param>
+/// <param name="TrackedAt">When following started, or <see langword="null"/>.</param>
+/// <param name="Hidden">Whether the job is hidden from their list.</param>
+/// <param name="HiddenAt">When it was hidden, or <see langword="null"/>.</param>
+/// <param name="Sync">
+/// <c>Settled</c>, <c>Pending</c> or <c>Failed</c> — whether the provider has been told.
+/// </param>
+/// <param name="SyncFailure">
+/// Why the last attempt to tell it failed, or <see langword="null"/> when none has. Present while
+/// <paramref name="Sync"/> is still <c>Pending</c> too, which is a retry in progress rather than a
+/// problem.
+/// </param>
 public sealed record JobInterestResponse(
     bool Tracked,
     DateTimeOffset? TrackedAt,
     bool Hidden,
-    DateTimeOffset? HiddenAt);
+    DateTimeOffset? HiddenAt,
+    string Sync,
+    string? SyncFailure);
 
 /// <summary>
 /// The score with every part that produced it.

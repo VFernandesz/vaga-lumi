@@ -67,7 +67,9 @@ internal sealed partial class CatalogSyncRunner
     /// </remarks>
     public async Task<int> RunPassAsync(CancellationToken cancellationToken)
     {
-        await using var held = await _lock.TryAcquireAsync(cancellationToken).ConfigureAwait(false);
+        await using var held = await _lock
+            .TryAcquireAsync(SyncLockName.Catalog, cancellationToken)
+            .ConfigureAwait(false);
 
         if (held is null)
         {

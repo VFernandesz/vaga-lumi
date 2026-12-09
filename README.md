@@ -68,7 +68,7 @@ funcionalidades acima, não. O [`docs/PLAN.md`](docs/PLAN.md) acompanha as seis 
 | Tela de vagas ordenada pela nota, com filtros na URL | pronto |
 | Página da vaga com o anúncio sanitizado e o motivo da nota | pronto |
 | Acompanhar e ocultar uma vaga, com a decisão guardada por usuário | pronto |
-| *Outbox* que leva essa decisão para a Rebase | a fazer |
+| *Outbox* que leva a ocultação para a Rebase, com repetição e *backoff* | pronto |
 
 As fases 0, 1 e 2 estão completas: dá para entrar, guardar o token, e o catálogo de vagas se
 atualiza sozinho duas vezes ao dia, isolado por usuário. A Fase 3 está em andamento — o perfil de
@@ -79,8 +79,11 @@ com os filtros na URL — a busca pode ser salva nos favoritos ou compartilhada 
 vaga abre o anúncio com a conta da nota à vista: cobertura das skills, ajuste por nível, ajuste por
 contrato. Dá para seguir uma vaga e ocultar as que não interessam: ocultar tira a vaga da lista, não
 do catálogo — a URL dela continua valendo e é lá que ela volta —, e a decisão é sua, invisível para
-qualquer outra conta da instância. Falta levar essa decisão para a Rebase, o pipeline e o currículo
-adaptado.
+qualquer outra conta da instância. Ocultar também chega ao painel da Rebase: uma fila no banco
+leva a decisão em segundo plano, em até meio minuto, com repetição e espera crescente — e, se não
+der, a tela diz em vez de fingir que deu. Seguir fica só aqui de propósito: na Rebase, tirar uma
+vaga de "Minhas vagas" apaga junto o histórico do processo, então essa chamada só entra com o
+pipeline da fase 4, que é quem sabe a etapa. Falta o pipeline e o currículo adaptado.
 
 ## Como é construído
 

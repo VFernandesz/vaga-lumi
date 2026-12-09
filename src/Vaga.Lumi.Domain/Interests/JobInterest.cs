@@ -68,6 +68,72 @@ public sealed class JobInterest : IUserOwned
     public bool IsEmpty => !Tracked && !Hidden;
 
     /// <summary>
+    /// What the provider was last told about hiding, as far as this instance knows.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The outbox is a reconciliation, not a log of events: what has to go out is the difference
+    /// between <see cref="Hidden"/> and this, so hiding and unhiding before the worker wakes up is
+    /// one row that needs nothing sent rather than two calls that cancel out at the far end.
+    /// </para>
+    /// <para>
+    /// Starts false, which is a claim about the provider and a true one: a job nobody has hidden
+    /// here is a job this instance has never written about, and the provider's own default for an
+    /// untouched job is not hidden. It is deliberately not nullable — "never told" and "told it is
+    /// not hidden" lead to the same call, so distinguishing them would only add a state.
+    /// </para>
+    /// <para>
+    /// Only hiding is delivered. Following is kept here and nowhere else on purpose: the
+    /// provider's equivalent is a job in "Minhas vagas" <em>with a stage</em>, and its
+    /// <c>DELETE</c> takes the process history with it — so forwarding an unfollow would destroy,
+    /// in somebody's real account, the record of a process this application cannot yet even show.
+    /// Phase 4 owns the stage, and the call that writes it belongs there with it.
+    /// </para>
+    /// </remarks>
+    public bool HiddenDelivered { get; private set; }
+
+    /// <summary>When the provider last agreed, or <see langword="null"/> if it never has.</summary>
+    public DateTimeOffset? DeliveredAt { get; private set; }
+
+    /// <summary>
+    /// When the next attempt is due, or <see langword="null"/> when none is scheduled.
+    /// </summary>
+    /// <remarks>
+    /// One nullable column carries the whole queue, which is why the worker's query is an index
+    /// range scan and not a predicate over two booleans. Null means one of two things, told apart
+    /// by <see cref="DeliveryPending"/>: nothing to send, or something to send that this instance
+    /// has stopped trying to send.
+    /// </remarks>
+    public DateTimeOffset? DeliveryDueAt { get; private set; }
+
+    /// <summary>
+    /// Consecutive failed attempts at the decision that is currently outstanding.
+    /// </summary>
+    /// <remarks>
+    /// Reset by a new decision and by a success, so it counts attempts at one thing rather than
+    /// the row's whole history. A rate limit and a missing credential leave it alone — see
+    /// <see cref="DeferDelivery"/>.
+    /// </remarks>
+    public int DeliveryAttempts { get; private set; }
+
+    /// <summary>Why the last attempt did not land, or <see langword="null"/> when none failed.</summary>
+    public JobInterestDeliveryFailure? DeliveryFailure { get; private set; }
+
+    /// <summary>Whether the provider still has to be told something.</summary>
+    public bool DeliveryPending => Hidden != HiddenDelivered;
+
+    /// <summary>
+    /// Whether this instance has stopped trying to deliver a decision it never delivered.
+    /// </summary>
+    /// <remarks>
+    /// The one state a screen has to be able to show. Everything else resolves itself: a pending
+    /// delivery lands or backs off, but a given-up one stays wrong until somebody is told, and a
+    /// hide button that silently failed to reach the provider is exactly the lie this feature
+    /// exists to avoid.
+    /// </remarks>
+    public bool DeliveryGaveUp => DeliveryPending && DeliveryDueAt is null;
+
+    /// <summary>
     /// A fresh row, deciding nothing yet.
     /// </summary>
     /// <remarks>
@@ -133,7 +199,92 @@ public sealed class JobInterest : IUserOwned
         HiddenAt = hidden ? at : null;
         UpdatedAt = at;
 
+        ScheduleDelivery(at);
+
         return true;
+    }
+
+    /// <summary>
+    /// Queues the new decision, or cancels a queued one that has become unnecessary.
+    /// </summary>
+    /// <remarks>
+    /// The second half is the interesting one. Hiding and then unhiding before the worker runs
+    /// brings <see cref="Hidden"/> back to what the provider already has, and the honest response
+    /// is to drop the delivery rather than send a pair of calls that cancel out — which also
+    /// clears a failure that is no longer about anything.
+    /// </remarks>
+    private void ScheduleDelivery(DateTimeOffset at)
+    {
+        DeliveryAttempts = 0;
+        DeliveryFailure = null;
+        DeliveryDueAt = DeliveryPending ? at : null;
+    }
+
+    /// <summary>
+    /// Records that the provider accepted a value.
+    /// </summary>
+    /// <param name="hiddenAsSent">
+    /// What was actually sent, not what the row says now. The two differ when somebody pressed the
+    /// button again while the call was in flight, and taking the current value would record a
+    /// delivery that never happened.
+    /// </param>
+    /// <param name="at">When the provider agreed.</param>
+    /// <remarks>
+    /// Re-queues itself when the decision moved on during the call, so the race ends in another
+    /// round trip rather than in a provider left one decision behind.
+    /// </remarks>
+    public void RecordDelivered(bool hiddenAsSent, DateTimeOffset at)
+    {
+        HiddenDelivered = hiddenAsSent;
+        DeliveredAt = at;
+
+        ScheduleDelivery(at);
+    }
+
+    /// <summary>
+    /// Records an attempt that failed in a way this row is answerable for.
+    /// </summary>
+    /// <param name="failure">What went wrong.</param>
+    /// <param name="at">When it went wrong.</param>
+    /// <param name="retryIn">
+    /// How long to wait before trying again, or <see langword="null"/> to stop trying. Null is for
+    /// the failures repeating cannot fix — a slug the provider does not know, a request it
+    /// refuses — and for an attempt budget that has run out.
+    /// </param>
+    public void RecordDeliveryFailure(
+        JobInterestDeliveryFailure failure,
+        DateTimeOffset at,
+        TimeSpan? retryIn)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(retryIn ?? TimeSpan.Zero, TimeSpan.Zero);
+
+        DeliveryAttempts++;
+        DeliveryFailure = failure;
+        DeliveryDueAt = retryIn is { } delay ? at + delay : null;
+    }
+
+    /// <summary>
+    /// Puts the delivery off without counting it against the attempt budget.
+    /// </summary>
+    /// <param name="reason">What is in the way.</param>
+    /// <param name="at">When the attempt was abandoned.</param>
+    /// <param name="retryIn">How long to wait.</param>
+    /// <remarks>
+    /// For the failures that are about the account rather than the decision: a spent rate limit, a
+    /// token the user has to replace, an account without catalogue access. Counting those towards
+    /// giving up would discard a perfectly good decision because of a busy minute or a token that
+    /// was swapped an hour later, and every row in the batch would burn its budget at the same
+    /// time, for the same reason, on a problem none of them caused.
+    /// </remarks>
+    public void DeferDelivery(
+        JobInterestDeliveryFailure reason,
+        DateTimeOffset at,
+        TimeSpan retryIn)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(retryIn, TimeSpan.Zero);
+
+        DeliveryFailure = reason;
+        DeliveryDueAt = at + retryIn;
     }
 }
 
@@ -150,4 +301,43 @@ public enum JobInterestAction
     Untrack = 2,
     Hide = 3,
     Unhide = 4,
+}
+
+/// <summary>
+/// Why telling the provider about a hidden job did not work.
+/// </summary>
+/// <remarks>
+/// Stored on the row, as text like every other enum here, so a row read months later says
+/// <c>JobUnknown</c> rather than <c>5</c>. The split mirrors the one the catalogue client already
+/// makes, for the same reason: only <see cref="TokenRejected"/> is ever about the token, and the
+/// two that cannot be fixed by trying again are kept apart from the rest.
+/// </remarks>
+public enum JobInterestDeliveryFailure
+{
+    /// <summary>401: the token is gone, revoked or malformed. The user has to supply a new one.</summary>
+    TokenRejected = 1,
+
+    /// <summary>403: the token works, the account has no catalogue access. A new token will not help.</summary>
+    AccountWithoutAccess = 2,
+
+    /// <summary>The minute's budget is spent, here or at the provider. Says nothing about the decision.</summary>
+    RateLimited = 3,
+
+    /// <summary>Unreachable, timed out, 5xx, or the circuit is open.</summary>
+    Unavailable = 4,
+
+    /// <summary>
+    /// 404: the provider does not know this slug. Permanent — the job has left the catalogue, and
+    /// a job it has never heard of cannot be hidden from a list it is not on.
+    /// </summary>
+    JobUnknown = 5,
+
+    /// <summary>
+    /// The provider refused the request itself, or answered something this client cannot read.
+    /// A bug here rather than a condition out there, which is why it is not retried.
+    /// </summary>
+    Refused = 6,
+
+    /// <summary>No usable credential is stored, so nothing was asked of anybody.</summary>
+    NoCredential = 7,
 }
