@@ -1,10 +1,11 @@
 using Vaga.Lumi.Application.Interests;
 using Vaga.Lumi.Domain.Credentials;
+using Vaga.Lumi.Domain.Interests;
 
 namespace Vaga.Lumi.Application.Abstractions;
 
 /// <summary>
-/// Writes this account's hidden list on the Rebase API.
+/// Writes this account's hidden list and pipeline on the Rebase API.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -15,10 +16,12 @@ namespace Vaga.Lumi.Application.Abstractions;
 /// infrastructure.
 /// </para>
 /// <para>
-/// Only the hidden list. The provider's "Minhas vagas" is a pipeline with a stage, and its
-/// <c>DELETE</c> removes the process history along with the job; forwarding a local unfollow to it
-/// would destroy a record this application cannot yet show. That call belongs to phase 4, with the
-/// stage it needs.
+/// Two states, not three. The stage and the hiding are each a value the provider holds and each
+/// written by a pair of idempotent calls, which is what lets a delivery be retried without a
+/// request id. The history is not here: a note is an event rather than a state, so delivering one
+/// needs per-event bookkeeping and a dedup rule of its own — the provider only promises that the
+/// same note repeated <em>immediately</em> is not stored twice. That is a different mechanism and
+/// it gets its own change.
 /// </para>
 /// </remarks>
 public interface IRebaseInterests
@@ -27,5 +30,25 @@ public interface IRebaseInterests
         ProviderToken token,
         string slug,
         bool hidden,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Puts the job in this account's pipeline at a stage, or takes it out.
+    /// </summary>
+    /// <param name="token">The account's credential.</param>
+    /// <param name="slug">The job, as the provider names it.</param>
+    /// <param name="stage">
+    /// Where to put it, or <see langword="null"/> to take it off the list.
+    /// </param>
+    /// <param name="outcome">
+    /// How the process ended, which the provider accepts only with
+    /// <see cref="PipelineStage.Closed"/> and answers 422 for anywhere else.
+    /// </param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    public Task<InterestDeliveryResult> SetStageAsync(
+        ProviderToken token,
+        string slug,
+        PipelineStage? stage,
+        PipelineOutcome? outcome,
         CancellationToken cancellationToken);
 }

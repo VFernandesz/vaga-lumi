@@ -327,8 +327,9 @@ Seis fases em sequência; cada uma termina com algo demonstrável e com os contr
 
 **Fase 4 — Pipeline e currículo adaptado** (pronta quando gero um PDF por vaga e acompanho a candidatura)
 
-- [x] Kanban com histórico de estágios, local por enquanto
-- [ ] Levar a etapa para a Rebase (`PUT`/`DELETE /eu/vagas/{slug}`), lembrando que `encerrada` também oculta a vaga lá
+- [x] Kanban com histórico de estágios
+- [x] Levar a etapa para a Rebase (`PUT`/`DELETE /eu/vagas/{slug}`), pelo mesmo *outbox* da ocultação; `encerrada` também oculta a vaga lá, e a passada desoculta de volta quando a ocultação não foi decisão daqui
+- [ ] Levar o histórico para a Rebase: nota é evento, não estado, e pede fila por evento com dedupe próprio
 - [ ] Currículo base estruturado e versionado
 - [ ] Geração do currículo adaptado (saída validada por esquema) e PDF com QuestPDF
 - [ ] Rate limit e teto de custo na geração

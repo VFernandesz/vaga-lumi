@@ -5,7 +5,7 @@ using Vaga.Lumi.Domain.Interests;
 namespace Vaga.Lumi.Infrastructure.Rebase;
 
 /// <summary>
-/// Writes the current user's hidden list with their stored credential.
+/// Writes the current user's hidden list and pipeline with their stored credential.
 /// </summary>
 /// <remarks>
 /// The write-side twin of <see cref="CurrentUserCatalogSource"/>, down to how it gets the token:
@@ -36,13 +36,40 @@ internal sealed class CurrentUserInterestPublisher : IInterestPublisher
 
         if (token is null)
         {
-            // Nothing was asked of the provider, so this says nothing about any token and must not
-            // count against the decision's attempts. The dispatcher treats it as account-wide.
-            return InterestDeliveryResult.Failed(JobInterestDeliveryFailure.NoCredential);
+            return NothingAsked;
         }
 
         return await _interests
             .SetHiddenAsync(token, slug, hidden, cancellationToken)
             .ConfigureAwait(false);
     }
+
+    public async Task<InterestDeliveryResult> PublishStageAsync(
+        string slug,
+        PipelineStage? stage,
+        PipelineOutcome? outcome,
+        CancellationToken cancellationToken)
+    {
+        var token = await _credential.ResolveAsync(cancellationToken).ConfigureAwait(false);
+
+        if (token is null)
+        {
+            return NothingAsked;
+        }
+
+        return await _interests
+            .SetStageAsync(token, slug, stage, outcome, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// No credential, so nothing was asked of the provider.
+    /// </summary>
+    /// <remarks>
+    /// Which says nothing about any token and must not count against the decision's attempts. The
+    /// dispatcher treats it as account-wide, because it is: the next row would learn the same
+    /// thing by not asking either.
+    /// </remarks>
+    private static InterestDeliveryResult NothingAsked =>
+        InterestDeliveryResult.Failed(JobInterestDeliveryFailure.NoCredential);
 }

@@ -26,7 +26,10 @@ public sealed record DueInterestDelivery(JobInterest Interest, string Slug);
 /// <summary>
 /// What one pass over one user's outbox did.
 /// </summary>
-/// <param name="Delivered">Decisions the provider accepted.</param>
+/// <param name="Delivered">
+/// Calls the provider accepted, which is not the same as rows: a row whose stage and hiding are
+/// both behind needs two, and a pass that landed one of them did half the work rather than none.
+/// </param>
 /// <param name="GaveUp">
 /// Decisions this instance has stopped trying to deliver, because repeating them cannot work or
 /// because the attempt budget ran out. The only figure here worth an alert.

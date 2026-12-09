@@ -312,12 +312,10 @@ the marker, a destructuring policy refuses whole objects of sensitive types, and
 
 Nothing below exists in the repository today:
 
-- any screen beyond the status page, settings and the profile: the job list, filters and the kanban
-- the outbox that mirrors "follow" and "hide" back to the provider
-- any endpoint that serves a job, so the advert sanitiser has nothing calling it yet
-- any reader of a score: the rows are computed and indexed, and the screen that sorts by them is the
-  next item
-- resume generation and QuestPDF
+- the structured base resume, and the tailored one generated per job
+- resume generation and QuestPDF, so nothing yet calls an `IChatClient`
+- the per-user LLM rate limit and cost cap that has to land with it
+- delivery of the pipeline *history*: the stage and the hiding go to the provider, the notes do not
 
 Both constraints that were open for phase 1 are settled. The read-only root filesystem needs a
 writable volume for the Data Protection key ring, and `api` now mounts one; leaving it out does not
@@ -656,7 +654,7 @@ Every route is idempotent and carries `AddEndpointFilter<AntiforgeryFilter>()`, 
 helper rather than four times over, because four registrations are four places for that filter to be
 forgotten. They answer the resulting state, not 204, so a screen that has just acted knows what to
 draw. The shape matches the provider's `PUT`/`DELETE` on `/eu/vagas/{slug}` and `/eu/ocultas/{slug}`
-one for one, which is what will let the outbox forward one call per call.
+one for one, which is what lets the outbox forward one call per call.
 
 Hiding filters the list and nothing else: `IncludeHidden` defaults to false, `?ocultas=1` on the
 screen and `?includeHidden=true` on the API bring them back, and the job's own page stays readable
@@ -668,31 +666,44 @@ projects to two falses.
 
 Reasons and alternatives are in [adr/0020](adr/0020-following-and-hiding-a-job.md).
 
-## The hidden-job outbox
+## The interest outbox
 
-Hiding is forwarded to the provider; the stage is not, yet. `PUT /eu/vagas/{slug}` would take it
-and its `DELETE` takes the process history with the job, so the queue for the stage needs a shape
-of its own — `HiddenDelivered` reconciles one boolean, a stage is five values plus an outcome —
-and it brings an interaction to handle deliberately: `etapa=encerrada` also hides the job at the
-provider, so delivering it changes what `HiddenDelivered` means. The asymmetry is in the schema —
-there is a `HiddenDelivered` column and no `StageDelivered` — so a stage has nowhere to be queued
-even by accident, and the board says it is local.
+The stage and the hiding are both forwarded to the provider. The history is not: a note is an
+event rather than a state, so delivering one needs per-event bookkeeping and a dedup rule of its
+own — the provider only promises that the same note repeated *immediately* is not stored twice.
+Until that exists the history is local and complete, which the screens say.
 
 | Piece | Where | What it decides |
 | --- | --- | --- |
-| The queue | `JobInterest.HiddenDelivered`, `DeliveryDueAt`, `DeliveryAttempts`, `DeliveryFailure` | what is owed, when it is due, and what went wrong |
+| The queue | `JobInterest.StageDelivered`, `OutcomeDelivered`, `HiddenDelivered`, `DeliveryDueAt`, `DeliveryAttempts`, `DeliveryFailure` | what is owed, when it is due, and what went wrong |
 | The reader | `IInterestOutbox` / `InterestOutboxStore` | the batch due now, joined to the slug |
 | The targets | `IInterestOutboxTargets` / `InterestOutboxTargets` | whose scope to open, ids only |
-| The use case | `InterestDispatcher` | what each answer costs the decision |
-| The call | `IRebaseInterests` / `RebaseInterestClient` | `PUT`/`DELETE /eu/ocultas/{slug}`, no body |
+| The use case | `InterestDispatcher` | the order within a row, and what each answer costs the decision |
+| The call | `IRebaseInterests` / `RebaseInterestClient` | `PUT`/`DELETE` on `/eu/vagas/{slug}` and `/eu/ocultas/{slug}` |
+| The words | `RebasePipelineWords` | `Applied` → `aplicada`, and the six outcomes |
 | The credential | `IInterestPublisher` / `CurrentUserInterestPublisher` | the scope's own token, never a parameter |
 | The loop | `InterestDeliveryWorker` / `InterestDeliveryRunner` | poll, take the lock, one scope per account |
 
-It reconciles a state rather than replaying events: what goes out is the difference between
-`Hidden` and `HiddenDelivered`. So hiding and unhiding before the worker wakes up is one row that
-needs nothing sent, a retried delivery needs no deduplication — the provider's calls are
+It reconciles a state rather than replaying events: what goes out is the difference between what
+was decided and what the provider was last told. So hiding and unhiding before the worker wakes up
+is one row that needs nothing sent, a job moved from Saved to Applied to Closed in that gap is one
+call carrying the last of the three, a retried delivery needs no deduplication — every call is
 idempotent and the thing being sent is a state — and a decision that moves while the call is in
 flight is recorded as what was *sent*, leaving the new decision queued behind it.
+
+One row, one queue, one attempt counter, and a fixed order inside it: the stage goes before the
+hiding. That order is the provider's fault rather than a preference. `etapa=encerrada` also hides
+the job at the provider and putting the stage back does not unhide it, so `RecordStageDelivered`
+writes `HiddenDelivered = true` after delivering `Closed` — the provider really does hold it
+hidden then, and a row claiming otherwise would be a difference nothing could notice. What follows
+is the reconciliation doing its ordinary job: if nobody hid the job here the two now differ and
+the same pass unhides it at the far end. Unhiding *first* would have re-hidden it with the very
+next call, for ever.
+
+The stage's own failure is 409, which the provider documents as the account's list being full.
+That is about the account rather than the decision, so it defers the batch without counting an
+attempt and leaves `ListFull` on the row — the one deferred reason the screen names, because
+waiting it out is not enough on its own.
 
 `DeliveryDueAt` is the whole queue. Null means nothing is scheduled; a time means something is. The
 worker reads a partial index filtered to `IS NOT NULL`, so the scan is the size of the backlog
@@ -714,12 +725,13 @@ also defer the rest of the batch, since nothing can be delivered for that accoun
 The HTTP client has a circuit breaker and no retry: the outbox is the retry, and a hidden one
 would spend three calls inside what the row records as one attempt.
 
-`JobInterestResponse` carries `sync` and `syncFailure`, and the web parser refuses a response
-without them. Only `Failed` is drawn — a pending delivery resolves itself inside the poll interval
-— and no retry is offered with it, because none of the reasons a delivery is abandoned is fixed by
-pressing a button again.
+`JobInterestResponse` carries `sync` and `syncFailure` for the row as a whole, and the web parser
+refuses a response without them. `Failed` is drawn and `ListFull` is drawn; an ordinary `Pending`
+is not, because it resolves itself inside the poll interval. No retry is offered with `Failed`:
+none of the reasons a delivery is abandoned is fixed by pressing a button again.
 
-Reasons and alternatives are in [adr/0021](adr/0021-the-hidden-job-outbox.md).
+Reasons and alternatives are in [adr/0021](adr/0021-the-hidden-job-outbox.md) and
+[adr/0023](adr/0023-delivering-the-pipeline-stage.md).
 
 ## The pipeline and its history
 

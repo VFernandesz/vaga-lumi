@@ -73,7 +73,7 @@ the features listed above are not. [`docs/PLAN.md`](docs/PLAN.md) tracks the six
 | Phase 4 — pipeline and resume | |
 | --- | --- |
 | A board by stage, with stage history and notes | done |
-| Carrying the stage to Rebase | to do |
+| Carrying the stage to Rebase, through the same outbox | done |
 | A structured, versioned base resume | to do |
 | A tailored resume per job, schema-validated, as a PDF | to do |
 | Rate limit and cost ceiling on generation | to do |
@@ -91,13 +91,20 @@ the decision is yours, invisible to every other account on the instance. Hiding 
 Rebase panel too: a queue in the database carries it in the background, within about half a
 minute, with retry and a growing backoff — and when it cannot, the screen says so instead of
 pretending it worked. Saved jobs become processes on a board of five stages — Salva, Aplicada, Em processo, Com oferta,
-Encerrada — the same five Rebase has, so that nothing is lost in translation once the stage starts
-being sent there. Every move and every note goes into the job's history, dated when it happened
-(you can write down Tuesday's call today). Live columns lead with whatever has been waiting
-longest, which is usually what needs a nudge; the closed one leads with the most recent. Taking a
-job off the board does **not** delete its history — on Rebase it does, which is exactly why the
-stage is not sent there yet: the call that writes it needs a queue of its own, and the screen says
-the board is local for now. That and the tailored resume are what is still missing.
+Encerrada — the same five Rebase has, so that nothing is lost in translation. Every move and every
+note goes into the job's history, dated when it happened (you can write down Tuesday's call
+today). Live columns lead with whatever has been waiting longest, which is usually what needs a
+nudge; the closed one leads with the most recent.
+
+The stage and the hiding both reach the Rebase panel: one queue in the database carries them in
+the background, within half a minute, with retry and a growing backoff — and when it cannot, the
+screen says so instead of pretending it worked. The queue reconciles rather than replays, so a job
+that passed through three columns while the worker slept becomes one call carrying the last of
+them. Closing a process hides the job on Rebase, which is their rule and not our choice — so if
+you did not hide it here, the same pass unhides it again: hiding is your decision to make. The
+history is still local only: a note is an event rather than a state, and delivering events needs a
+queue of a different shape. Taking a job off the board does **not** delete its history here,
+whatever happens there. That and the tailored resume are what is still missing.
 
 ## How it is built
 

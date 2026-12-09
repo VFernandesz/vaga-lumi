@@ -7,6 +7,7 @@ import {
   readInterest,
   sendInterest,
   sendStage,
+  syncNote,
   toggleOf,
   type InterestAction,
   type JobInterest,
@@ -366,5 +367,39 @@ describe("sendStage", () => {
     );
 
     expect(result).toEqual({ kind: "failed", reason: "missing" });
+  });
+});
+
+describe("syncNote", () => {
+  it("says nothing about a delivery that is simply on its way", () => {
+    expect(syncNote({ ...TRACKED, sync: "Pending" })).toBeNull();
+  });
+
+  it("says nothing about a settled one", () => {
+    expect(syncNote({ ...TRACKED, sync: "Settled" })).toBeNull();
+  });
+
+  // Not "oculta só aqui": the delivery that failed may have been the stage.
+  it("says the decision did not reach Rebase when it was given up on", () => {
+    const note = syncNote({ ...TRACKED, sync: "Failed", syncFailure: "JobUnknown" });
+
+    expect(note).toBe("Registrado só aqui: não foi possível avisar a Rebase.");
+  });
+
+  /**
+   * The case the whole function exists for. A full list is reported as pending
+   * and never becomes `Failed`, because waiting is the right response — so a
+   * note keyed on `sync` alone would stay silent while nothing ever arrived.
+   */
+  it("names a full list while it is still pending", () => {
+    const note = syncNote({ ...TRACKED, sync: "Pending", syncFailure: "ListFull" });
+
+    expect(note).toBe("Sua lista na Rebase está cheia: tire uma vaga de lá para esta subir.");
+  });
+
+  // A reason left over from an attempt that is being retried is not worth a
+  // badge: it resolves itself inside the poll interval.
+  it("says nothing about a reason it is still retrying", () => {
+    expect(syncNote({ ...TRACKED, sync: "Pending", syncFailure: "Unavailable" })).toBeNull();
   });
 });

@@ -1,4 +1,5 @@
 using Vaga.Lumi.Application.Interests;
+using Vaga.Lumi.Domain.Interests;
 
 namespace Vaga.Lumi.Application.Abstractions;
 
@@ -34,5 +35,23 @@ public interface IInterestPublisher
     public Task<InterestDeliveryResult> PublishHiddenAsync(
         string slug,
         bool hidden,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Puts a job at a stage in this account's pipeline, or takes it off.
+    /// </summary>
+    /// <param name="slug">The job, as the provider names it.</param>
+    /// <param name="stage">The stage, or <see langword="null"/> to remove it.</param>
+    /// <param name="outcome">The ending, which only a closed process has.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <remarks>
+    /// Idempotent at both ends, like its neighbour: the provider documents repeating a stage as
+    /// changing nothing at all, not even the row's own timestamp, and its removal as answering 204
+    /// for a job already off the list.
+    /// </remarks>
+    public Task<InterestDeliveryResult> PublishStageAsync(
+        string slug,
+        PipelineStage? stage,
+        PipelineOutcome? outcome,
         CancellationToken cancellationToken);
 }

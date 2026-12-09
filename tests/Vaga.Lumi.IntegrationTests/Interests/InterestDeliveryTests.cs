@@ -238,12 +238,11 @@ public sealed class InterestDeliveryTests : IAsyncLifetime, IDisposable
     }
 
     /// <summary>
-    /// Following is never forwarded: the provider's "Minhas vagas" carries a pipeline stage and
-    /// removing a job from it takes the process history with it. The whole point of this pass is
-    /// that it leaves that alone.
+    /// Following reaches the provider now, at the stage the board put it in, and under this
+    /// account's own credential.
     /// </summary>
     [Fact]
-    public async Task Following_Reaches_TheProviderNever()
+    public async Task Following_Reaches_TheProvider_AtTheStageItWasSavedAt()
     {
         using var world = Build();
         var user = await SeedUserAsync();
@@ -251,8 +250,151 @@ public sealed class InterestDeliveryTests : IAsyncLifetime, IDisposable
         await world.SeedCredentialAsync(user, MyToken);
         await ApplyAsync(user, "followed", JobInterestAction.Track, Now);
 
-        Assert.Equal(0, await world.RunPassAsync());
-        Assert.Empty(world.Calls);
+        await world.RunPassAsync();
+
+        var call = Assert.Single(world.Calls);
+
+        Assert.Equal(HttpMethod.Put, call.Method);
+        Assert.Equal("/api/v1/eu/vagas/followed", call.Path);
+        Assert.Equal($"Bearer {MyToken}", call.Authorization);
+        Assert.Equal("""{"etapa":"guardada"}""", call.Body);
+
+        var row = await RowAsync(user);
+
+        Assert.Equal(PipelineStage.Saved, row.StageDelivered);
+        Assert.False(row.DeliveryPending);
+    }
+
+    /// <summary>
+    /// Leaving the board is a <c>DELETE</c> on the pipeline route, with no body. Which the
+    /// provider documents as leaving the hiding alone — so this pass must not send a second call
+    /// about something it was not asked to change.
+    /// </summary>
+    [Fact]
+    public async Task Unfollowing_Reaches_TheProvider_AsARemoval()
+    {
+        using var world = Build();
+        var user = await SeedUserAsync();
+
+        await world.SeedCredentialAsync(user, MyToken);
+        await ApplyAsync(user, "dropped", JobInterestAction.Track, Now);
+        await world.RunPassAsync();
+        await ApplyAsync(user, "dropped", JobInterestAction.Untrack, Now);
+
+        await world.RunPassAsync();
+
+        Assert.Equal(2, world.Calls.Count);
+
+        var removal = world.Calls[1];
+
+        Assert.Equal(HttpMethod.Delete, removal.Method);
+        Assert.Equal("/api/v1/eu/vagas/dropped", removal.Path);
+        Assert.Equal(string.Empty, removal.Body);
+
+        var row = await RowAsync(user);
+
+        Assert.Null(row.StageDelivered);
+        Assert.False(row.DeliveryPending);
+    }
+
+    /// <summary>
+    /// A closed process carries its ending, and the ending is sent even when there is none —
+    /// <c>null</c> is how one is cleared at the provider.
+    /// </summary>
+    [Fact]
+    public async Task Closing_Sends_TheOutcome_WithTheStage()
+    {
+        using var world = Build();
+        var user = await SeedUserAsync();
+
+        await world.SeedCredentialAsync(user, MyToken);
+        await MoveAsync(user, "over", PipelineStage.Closed, PipelineOutcome.NotSelected, Now);
+
+        await world.RunPassAsync();
+
+        var call = world.Calls[0];
+
+        Assert.Equal("/api/v1/eu/vagas/over", call.Path);
+        Assert.Equal("""{"etapa":"encerrada","desfecho":"nao_passei"}""", call.Body);
+    }
+
+    /// <summary>
+    /// The documented side effect, end to end. Closing a process hides the job at the provider,
+    /// and nobody hid it here — so the same pass unhides it, in that order, and the row settles.
+    /// </summary>
+    [Fact]
+    public async Task Closing_AJobNobodyHid_Unhides_ItAtTheProvider()
+    {
+        using var world = Build();
+        var user = await SeedUserAsync();
+
+        await world.SeedCredentialAsync(user, MyToken);
+        await MoveAsync(user, "over", PipelineStage.Closed, PipelineOutcome.NoReply, Now);
+
+        await world.RunPassAsync();
+
+        Assert.Equal(2, world.Calls.Count);
+
+        // The stage first. Unhiding before closing would re-hide the job and leave the pass
+        // reporting success over a row it had just put back out of line.
+        Assert.Equal("/api/v1/eu/vagas/over", world.Calls[0].Path);
+
+        Assert.Equal(HttpMethod.Delete, world.Calls[1].Method);
+        Assert.Equal("/api/v1/eu/ocultas/over", world.Calls[1].Path);
+
+        var row = await RowAsync(user);
+
+        Assert.False(row.DeliveryPending);
+        Assert.False(row.HiddenDelivered);
+    }
+
+    /// <summary>
+    /// The same close by somebody who also hid the job here. The side effect is then what they
+    /// asked for, so the second call is not spent.
+    /// </summary>
+    [Fact]
+    public async Task Closing_AJobAlreadyHidden_Sends_OneCall()
+    {
+        using var world = Build();
+        var user = await SeedUserAsync();
+
+        await world.SeedCredentialAsync(user, MyToken);
+        await HideAsync(user, "over");
+        await MoveAsync(user, "over", PipelineStage.Closed, null, Now);
+
+        await world.RunPassAsync();
+
+        var call = Assert.Single(world.Calls);
+
+        Assert.Equal("/api/v1/eu/vagas/over", call.Path);
+        Assert.True((await RowAsync(user)).HiddenDelivered);
+    }
+
+    /// <summary>
+    /// 409 on the pipeline route is the account's list being full. About the account rather than
+    /// the decision, so the stage waits with the reason on it instead of being thrown away: the
+    /// person pruning their Rebase list is what fixes it.
+    /// </summary>
+    [Fact]
+    public async Task A_FullListAtTheProvider_Defers_TheStage_WithoutGivingUp()
+    {
+        using var world = Build(_ => new HttpResponseMessage(HttpStatusCode.Conflict));
+        var user = await SeedUserAsync();
+
+        await world.SeedCredentialAsync(user, MyToken);
+        await ApplyAsync(user, "crowded", JobInterestAction.Track, Now);
+
+        await world.RunPassAsync();
+
+        var row = await RowAsync(user);
+
+        Assert.Equal(JobInterestDeliveryFailure.ListFull, row.DeliveryFailure);
+        Assert.True(row.DeliveryPending);
+        Assert.False(row.DeliveryGaveUp);
+
+        // Uncounted, like every other account-wide reason: a full list says nothing about the
+        // stage somebody chose, and burning its budget would discard a perfectly good decision.
+        Assert.Equal(0, row.DeliveryAttempts);
     }
 
     /// <summary>
@@ -448,24 +590,50 @@ public sealed class InterestDeliveryTests : IAsyncLifetime, IDisposable
         JobInterestAction action,
         DateTimeOffset at)
     {
-        using (var seed = Context(null))
-        {
-            if (!await seed.Jobs.AnyAsync(
-                job => job.Slug == slug,
-                TestContext.Current.CancellationToken))
-            {
-                seed.Jobs.Add(Job.FromCatalog(
-                    new CatalogJob { Slug = slug, Title = $"Job {slug}" },
-                    Now));
-
-                await seed.SaveChangesAsync(TestContext.Current.CancellationToken);
-            }
-        }
+        await SeedJobAsync(slug);
 
         using var context = Context(user);
 
         await new JobInterestStore(context, new FakeTimeProvider(at))
             .ApplyAsync(slug, action, TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Puts a job at a stage, through the store the API uses.</summary>
+    private async Task MoveAsync(
+        Guid user,
+        string slug,
+        PipelineStage? stage,
+        PipelineOutcome? outcome,
+        DateTimeOffset at)
+    {
+        await SeedJobAsync(slug);
+
+        using var context = Context(user);
+
+        await new JobInterestStore(context, new FakeTimeProvider(at)).MoveAsync(
+            slug,
+            new PipelineMove { Stage = stage, Outcome = outcome },
+            TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// The shared job row, created once. Owned by nobody — the same slug is the same job for
+    /// everybody — so it is seeded through a context with no current user.
+    /// </summary>
+    private async Task SeedJobAsync(string slug)
+    {
+        using var seed = Context(null);
+
+        if (await seed.Jobs.AnyAsync(
+            job => job.Slug == slug,
+            TestContext.Current.CancellationToken))
+        {
+            return;
+        }
+
+        seed.Jobs.Add(Job.FromCatalog(new CatalogJob { Slug = slug, Title = $"Job {slug}" }, Now));
+
+        await seed.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
     private AppDbContext Context(Guid? currentUserId) =>
@@ -484,7 +652,16 @@ public sealed class InterestDeliveryTests : IAsyncLifetime, IDisposable
     }
 
     /// <summary>One call the provider was sent, reduced to what a test has an opinion about.</summary>
-    private sealed record Call(HttpMethod Method, string Path, string? Authorization);
+    /// <summary>
+    /// One request as it went out. The body is kept because the pipeline route carries the stage
+    /// in it, and a test that only saw the method and the path could not tell a job being saved
+    /// from one being closed.
+    /// </summary>
+    private sealed record Call(
+        HttpMethod Method,
+        string Path,
+        string? Authorization,
+        string Body);
 
     /// <summary>The container under test, with the handler that stands in for the network.</summary>
     private sealed class World : IDisposable
@@ -571,21 +748,30 @@ public sealed class InterestDeliveryTests : IAsyncLifetime, IDisposable
             }
         }
 
-        protected override Task<HttpResponseMessage> SendAsync(
+        protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(request);
+
+            // Read before the response is built, because the client disposes the request as soon
+            // as the call returns and the content goes with it.
+            var body = request.Content is null
+                ? string.Empty
+                : await request.Content
+                    .ReadAsStringAsync(cancellationToken)
+                    .ConfigureAwait(false);
 
             lock (_calls)
             {
                 _calls.Add(new Call(
                     request.Method,
                     request.RequestUri?.AbsolutePath ?? string.Empty,
-                    request.Headers.Authorization?.ToString()));
+                    request.Headers.Authorization?.ToString(),
+                    body));
             }
 
-            return Task.FromResult(_respond(request));
+            return _respond(request);
         }
     }
 }

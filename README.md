@@ -73,7 +73,7 @@ funcionalidades acima, não. O [`docs/PLAN.md`](docs/PLAN.md) acompanha as seis 
 | Fase 4 — pipeline e currículo | |
 | --- | --- |
 | Quadro por etapa, com histórico de mudanças e notas | pronto |
-| Levar a etapa para a Rebase | a fazer |
+| Levar a etapa para a Rebase, pelo mesmo *outbox* | pronto |
 | Currículo base estruturado e versionado | a fazer |
 | Currículo adaptado por vaga, validado por esquema, em PDF | a fazer |
 | *Rate limit* e teto de custo na geração | a fazer |
@@ -87,16 +87,20 @@ com os filtros na URL — a busca pode ser salva nos favoritos ou compartilhada 
 vaga abre o anúncio com a conta da nota à vista: cobertura das skills, ajuste por nível, ajuste por
 contrato. Dá para seguir uma vaga e ocultar as que não interessam: ocultar tira a vaga da lista, não
 do catálogo — a URL dela continua valendo e é lá que ela volta —, e a decisão é sua, invisível para
-qualquer outra conta da instância. Ocultar também chega ao painel da Rebase: uma fila no banco
-leva a decisão em segundo plano, em até meio minuto, com repetição e espera crescente — e, se não
-der, a tela diz em vez de fingir que deu. As vagas salvas viram processos num quadro de cinco etapas — Salva, Aplicada, Em processo, Com
-oferta, Encerrada —, as mesmas da Rebase, para que nada se perca na tradução quando a etapa
-começar a ser enviada para lá. Cada mudança e cada nota ficam no histórico da vaga, com a data em
-que aconteceram (dá para anotar hoje uma conversa de terça). As colunas vivas mostram primeiro
-quem está esperando há mais tempo, que é o que costuma precisar de um empurrão; a encerrada mostra
-as mais recentes. Tirar uma vaga da lista **não** apaga o histórico — na Rebase apaga, e é
-justamente por isso que a etapa ainda não vai para lá: a chamada que a escreve precisa de uma fila
-própria, e a tela diz que por enquanto o quadro é local. Falta isso e o currículo adaptado.
+qualquer outra conta da instância. As vagas salvas viram processos num quadro de cinco etapas — Salva, Aplicada, Em processo, Com
+oferta, Encerrada —, as mesmas da Rebase, para que nada se perca na tradução. Cada mudança e cada
+nota ficam no histórico da vaga, com a data em que aconteceram (dá para anotar hoje uma conversa
+de terça). As colunas vivas mostram primeiro quem está esperando há mais tempo, que é o que
+costuma precisar de um empurrão; a encerrada mostra as mais recentes.
+
+A etapa e a ocultação chegam ao painel da Rebase: uma fila no banco leva as duas em segundo plano,
+em até meio minuto, com repetição e espera crescente — e, se não der, a tela diz em vez de fingir
+que deu. A fila reconcilia em vez de repetir: uma vaga que passou por três colunas enquanto o
+worker dormia vira uma chamada com a última delas. Encerrar um processo oculta a vaga na Rebase,
+que é regra deles e não escolha nossa — então, se você não ocultou aqui, a mesma passada desoculta
+de volta: quem decide ocultar é você. O histórico ainda é só daqui: uma nota é um evento, não um
+estado, e entregar evento pede uma fila com outra forma. Tirar uma vaga da lista **não** apaga o
+histórico daqui, aconteça o que acontecer lá. Falta isso e o currículo adaptado.
 
 ## Como é construído
 

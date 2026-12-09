@@ -11,7 +11,7 @@ using WireMock.Server;
 namespace Vaga.Lumi.IntegrationTests.Rebase;
 
 /// <summary>
-/// Drives the hidden-list client against a stub of the Rebase API.
+/// Drives the hidden-list and pipeline client against a stub of the Rebase API.
 /// </summary>
 /// <remarks>
 /// A stub for the reasons the catalogue client's tests give, and one more that matters here: this
@@ -23,6 +23,7 @@ public sealed class RebaseInterestClientTests : IAsyncLifetime
 {
     private const string Slug = "dotnet-dev";
     private const string ExpectedPath = "/api/v1/eu/ocultas/dotnet-dev";
+    private const string StagePath = "/api/v1/eu/vagas/dotnet-dev";
 
     // A run of one repeated character after the documented rbj_ prefix. A realistic-looking token
     // has real entropy, and the secret scanner guarding this public repository cannot tell a
@@ -254,10 +255,165 @@ public sealed class RebaseInterestClientTests : IAsyncLifetime
             TestContext.Current.CancellationToken));
     }
 
+    /// <summary>
+    /// Each stage goes out under the provider's own slug for it. The enum's names were chosen to
+    /// match these five one for one, which is what makes the mapping a translation of a word; a
+    /// wrong entry here would move somebody's process to the wrong column on their real account.
+    /// </summary>
+    [Theory]
+    [InlineData(PipelineStage.Saved, "guardada")]
+    [InlineData(PipelineStage.Applied, "aplicada")]
+    [InlineData(PipelineStage.InProcess, "processo")]
+    [InlineData(PipelineStage.Offer, "oferta")]
+    public async Task Each_Stage_GoesOutUnderTheProvidersWordForIt(
+        PipelineStage stage,
+        string expected)
+    {
+        StubStagePath(200);
+
+        var result = await SendStageAsync(stage);
+
+        Assert.True(result.IsSuccess);
+
+        var request = Assert.Single(_server.LogEntries).RequestMessage;
+
+        Assert.NotNull(request);
+        Assert.Equal(StagePath, request.Path);
+        Assert.Equal("PUT", request.Method, ignoreCase: true);
+        Assert.Equal($"{{\"etapa\":\"{expected}\"}}", request.Body);
+    }
+
+    /// <summary>
+    /// Only a closed process carries the outcome, and it carries it even when there is none:
+    /// <c>null</c> is how the provider clears an ending, so omitting the field would send a
+    /// correction as nothing at all.
+    /// </summary>
+    [Theory]
+    [InlineData(PipelineOutcome.OfferAccepted, "\"aceitei_oferta\"")]
+    [InlineData(PipelineOutcome.OfferDeclined, "\"recusei_oferta\"")]
+    [InlineData(PipelineOutcome.NotSelected, "\"nao_passei\"")]
+    [InlineData(PipelineOutcome.NoReply, "\"sem_resposta\"")]
+    [InlineData(PipelineOutcome.Withdrew, "\"desisti\"")]
+    [InlineData(PipelineOutcome.JobClosed, "\"vaga_fechada\"")]
+    [InlineData(null, "null")]
+    public async Task A_ClosedProcess_Sends_ItsOutcome(PipelineOutcome? outcome, string expected)
+    {
+        StubStagePath(200);
+
+        await SendStageAsync(PipelineStage.Closed, outcome);
+
+        var request = Assert.Single(_server.LogEntries).RequestMessage;
+
+        Assert.NotNull(request);
+        Assert.Equal(
+            $"{{\"etapa\":\"encerrada\",\"desfecho\":{expected}}}",
+            request.Body);
+    }
+
+    /// <summary>
+    /// Every other stage sends the stage alone. The provider answers 422 for an unknown field in
+    /// the body rather than ignoring it, and it clears the ending itself when a process leaves
+    /// Closed — so sending <c>desfecho</c> there would be asking for a refusal.
+    /// </summary>
+    [Fact]
+    public async Task An_OpenStage_Sends_NoOutcomeField()
+    {
+        StubStagePath(200);
+
+        await SendStageAsync(PipelineStage.Applied);
+
+        var request = Assert.Single(_server.LogEntries).RequestMessage;
+
+        Assert.NotNull(request);
+        Assert.DoesNotContain("desfecho", request.Body, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Leaving the list is a <c>DELETE</c> with no body, which the provider answers 204 for even
+    /// when the job was not on the list.
+    /// </summary>
+    [Fact]
+    public async Task Leaving_TheList_Is_ADeleteWithNoBody()
+    {
+        StubStagePath(204);
+
+        var result = await SendStageAsync(stage: null);
+
+        Assert.True(result.IsSuccess);
+
+        var request = Assert.Single(_server.LogEntries).RequestMessage;
+
+        Assert.NotNull(request);
+        Assert.Equal("DELETE", request.Method, ignoreCase: true);
+        Assert.True(string.IsNullOrEmpty(request.Body));
+    }
+
+    /// <summary>
+    /// An outcome outside Closed never reaches the network. The provider would answer 422, which
+    /// this client reports as <c>Refused</c> and the row then gives up on — a decision discarded
+    /// over a request that was built wrongly on this side. Both the domain and the API refuse the
+    /// pairing first, so failing loudly is how a third way in gets found by a test.
+    /// </summary>
+    [Fact]
+    public async Task An_OutcomeOutsideClosed_IsRefusedWithoutACall()
+    {
+        StubStagePath(200);
+
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => SendStageAsync(PipelineStage.Applied, PipelineOutcome.NotSelected));
+
+        Assert.Empty(_server.LogEntries);
+    }
+
+    /// <summary>
+    /// 409 on this route is the account's list being full, which is about the account rather than
+    /// the decision. Reading it as <c>Refused</c> would make the row give up on a stage somebody
+    /// chose, over something that fixes itself the moment they prune their list.
+    /// </summary>
+    [Fact]
+    public async Task A_Conflict_OnTheStageRoute_Is_AFullList()
+    {
+        StubStagePath(409);
+
+        var result = await SendStageAsync(PipelineStage.Saved);
+
+        Assert.Equal(JobInterestDeliveryFailure.ListFull, result.Failure);
+    }
+
+    /// <summary>
+    /// And not on the hidden route, where the provider documents no 409. An undocumented answer
+    /// there is this client asking for something the API does not offer, which is a bug here
+    /// rather than a condition out there.
+    /// </summary>
+    [Fact]
+    public async Task A_Conflict_OnTheHiddenRoute_Is_Refused()
+    {
+        StubStatus(409);
+
+        var result = await SendAsync(hidden: true);
+
+        Assert.Equal(JobInterestDeliveryFailure.Refused, result.Failure);
+    }
+
     private void StubStatus(int statusCode) =>
         _server
             .Given(Request.Create().WithPath(ExpectedPath))
             .RespondWith(Response.Create().WithStatusCode(statusCode));
+
+    private void StubStagePath(int statusCode) =>
+        _server
+            .Given(Request.Create().WithPath(StagePath))
+            .RespondWith(Response.Create().WithStatusCode(statusCode));
+
+    private Task<InterestDeliveryResult> SendStageAsync(
+        PipelineStage? stage,
+        PipelineOutcome? outcome = null) =>
+        CreateClient().SetStageAsync(
+            ProviderToken.Create(Token),
+            Slug,
+            stage,
+            outcome,
+            TestContext.Current.CancellationToken);
 
     private Task<InterestDeliveryResult> SendAsync(bool hidden) =>
         CreateClient().SetHiddenAsync(

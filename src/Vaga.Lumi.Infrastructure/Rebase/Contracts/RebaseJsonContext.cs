@@ -19,4 +19,6 @@ namespace Vaga.Lumi.Infrastructure.Rebase.Contracts;
     // deliberately: a page of jobs must not fail because the provider added a field.
     UnmappedMemberHandling = JsonUnmappedMemberHandling.Skip)]
 [JsonSerializable(typeof(JobListPayload))]
+[JsonSerializable(typeof(FollowPayload))]
+[JsonSerializable(typeof(ClosePayload))]
 internal sealed partial class RebaseJsonContext : JsonSerializerContext;

@@ -15,10 +15,10 @@ namespace Vaga.Lumi.Domain.Interests;
 /// Append-only here. The provider lets a note be edited and deleted
 /// (<c>/eu/vagas/{slug}/historico/{evento}</c>) and this will too, eventually; for now a mistake
 /// is corrected by another note, which is the behaviour that cannot lose anything. What is
-/// deliberate rather than deferred is that the history survives leaving the pipeline: the
-/// provider's <c>DELETE /eu/vagas/{slug}</c> takes the process history with it, and this one
-/// keeps it, so an accidental "tirar da lista" costs a click rather than the record of three
-/// interviews.
+/// deliberate rather than deferred is that the history survives leaving the pipeline. The
+/// provider does not document what its <c>DELETE /eu/vagas/{slug}</c> does with the process
+/// history, and an undocumented answer is not one to build on: this side keeps its own, so an
+/// accidental "tirar da lista" costs a click rather than the record of three interviews.
 /// </para>
 /// <para>
 /// Owned by the user and not only by the interest. Both are true, and the column is there because

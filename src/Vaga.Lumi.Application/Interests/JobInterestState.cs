@@ -6,8 +6,10 @@ namespace Vaga.Lumi.Application.Interests;
 /// Whether the provider has been told what this reader decided.
 /// </summary>
 /// <remarks>
-/// Only hiding is ever forwarded, so this is only ever about hiding — following is kept here and
-/// nowhere else, for the reason <see cref="JobInterest.HiddenDelivered"/> gives.
+/// About the row and not about one field of it. The stage and the hiding share a queue, an attempt
+/// counter and a failure, because a pass brings the whole row in line rather than half of it — so
+/// there is one answer to "has the provider been told", and a screen does not have to show two
+/// badges that are nearly always the same.
 /// </remarks>
 public enum JobInterestSync
 {
@@ -50,7 +52,7 @@ public enum JobInterestSync
 /// <param name="TrackedAt">When the job entered the pipeline, or <see langword="null"/>.</param>
 /// <param name="Hidden">Whether it is hidden from their list.</param>
 /// <param name="HiddenAt">When it was hidden, or <see langword="null"/>.</param>
-/// <param name="DeliveryPending">Whether the provider still has to be told about the hiding.</param>
+/// <param name="DeliveryPending">Whether the provider still has to be told something.</param>
 /// <param name="DeliveryGaveUp">Whether this instance has stopped trying to tell it.</param>
 /// <param name="DeliveryFailure">Why the last attempt failed, or <see langword="null"/>.</param>
 public sealed record JobInterestState(

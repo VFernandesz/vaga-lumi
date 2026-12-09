@@ -132,14 +132,43 @@ public sealed class JobInterest : IUserOwned
     /// not hidden" lead to the same call, so distinguishing them would only add a state.
     /// </para>
     /// <para>
-    /// Only hiding is delivered so far. <see cref="Stage"/> is not: the provider's
-    /// <c>PUT /eu/vagas/{slug}</c> would take it, and its <c>DELETE</c> takes the process history
-    /// along with the job — so the queue for the stage needs a shape of its own, and it gets one
-    /// in its own change rather than riding in on this one. Until then the board is local, which
-    /// the screen says.
+    /// Set by delivering <see cref="PipelineStage.Closed"/> as well as by delivering a hide, and
+    /// that is not a special case: <c>etapa=encerrada</c> hides the job at the provider as a side
+    /// effect, so after such a delivery the provider really does hold it hidden and this field has
+    /// to say so. What happens next is the reconciliation doing its ordinary job — if nobody hid
+    /// the job here, <see cref="Hidden"/> and this now differ and the next pass unhides it at the
+    /// far end.
     /// </para>
     /// </remarks>
     public bool HiddenDelivered { get; private set; }
+
+    /// <summary>
+    /// The stage the provider was last told, as far as this instance knows.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Null is "not in the provider's list", which is both the provider's own shape and the
+    /// truthful starting value: a row this instance has never delivered a stage for is a row the
+    /// provider has not been told about. Rows that existed before the stage was ever forwarded
+    /// start null for exactly that reason, and are delivered on the first pass after the upgrade.
+    /// </para>
+    /// <para>
+    /// The same reconciliation <see cref="HiddenDelivered"/> gets, for the same reason: what goes
+    /// out is the difference between the decision and this, so a job moved from Saved to Applied
+    /// to Closed while the worker slept is one call carrying the last of the three.
+    /// </para>
+    /// </remarks>
+    public PipelineStage? StageDelivered { get; private set; }
+
+    /// <summary>
+    /// The outcome the provider was last told, which only <c>Closed</c> ever carries.
+    /// </summary>
+    /// <remarks>
+    /// Kept beside the stage rather than folded into it because correcting an ending without
+    /// moving a column is a real edit — "sem resposta" to "não passei" — and a reconciliation that
+    /// only compared stages would never send it.
+    /// </remarks>
+    public PipelineOutcome? OutcomeDelivered { get; private set; }
 
     /// <summary>When the provider last agreed, or <see langword="null"/> if it never has.</summary>
     public DateTimeOffset? DeliveredAt { get; private set; }
@@ -168,8 +197,26 @@ public sealed class JobInterest : IUserOwned
     /// <summary>Why the last attempt did not land, or <see langword="null"/> when none failed.</summary>
     public JobInterestDeliveryFailure? DeliveryFailure { get; private set; }
 
+    /// <summary>
+    /// Whether the stage the provider holds is behind the stage decided here.
+    /// </summary>
+    /// <remarks>
+    /// The outcome counts as part of the stage, because at the provider it is: both travel in one
+    /// <c>PUT</c>, and an ending corrected without a column moving still has to go out.
+    /// </remarks>
+    public bool StagePending => Stage != StageDelivered || Outcome != OutcomeDelivered;
+
+    /// <summary>Whether the hiding the provider holds is behind the one decided here.</summary>
+    public bool HiddenPending => Hidden != HiddenDelivered;
+
     /// <summary>Whether the provider still has to be told something.</summary>
-    public bool DeliveryPending => Hidden != HiddenDelivered;
+    /// <remarks>
+    /// Either half, and the delivery brings the whole row in line rather than one field of it —
+    /// which is why there is one queue and one attempt counter for both. Splitting them into two
+    /// queues would let the stage and the hiding be sent in whichever order the index happened to
+    /// return, and the order matters: see <see cref="RecordStageDelivered"/>.
+    /// </remarks>
+    public bool DeliveryPending => StagePending || HiddenPending;
 
     /// <summary>
     /// Whether this instance has stopped trying to deliver a decision it never delivered.
@@ -240,9 +287,11 @@ public sealed class JobInterest : IUserOwned
     /// Takes the job off the board.
     /// </summary>
     /// <remarks>
-    /// The history stays. The provider's equivalent call destroys it; this one cannot, because the
-    /// only thing standing between a misclick and the record of four interviews would be how
-    /// carefully somebody aimed.
+    /// The history stays, and the provider is told the job left the list — a <c>DELETE</c> there,
+    /// which is documented as idempotent and as leaving the hiding alone. Whether it keeps the
+    /// process history is not documented either way, which is reason enough for this side to keep
+    /// its own: the only thing standing between a misclick and the record of four interviews
+    /// should not be how carefully somebody aimed, nor what a third party does with a row.
     /// </remarks>
     private JobInterestChange Leave(DateTimeOffset at) =>
         Stage is null ? default : MoveTo(null, null, null, at, at);
@@ -327,6 +376,14 @@ public sealed class JobInterest : IUserOwned
 
         UpdatedAt = at;
 
+        // Only a move is worth a call. A note changes nothing the provider is told here — the
+        // history stays local in this change — so writing one must not queue a delivery, let
+        // alone reset the attempt counter of one already failing.
+        if (moved)
+        {
+            ScheduleDelivery(at);
+        }
+
         // A note on a stage that did not move is a note, not a move — the same reading the
         // provider gives it, and the one that keeps the history from filling with "Aplicada →
         // Aplicada" rows every time somebody writes down a phone call.
@@ -388,7 +445,8 @@ public sealed class JobInterest : IUserOwned
     /// The second half is the interesting one. Hiding and then unhiding before the worker runs
     /// brings <see cref="Hidden"/> back to what the provider already has, and the honest response
     /// is to drop the delivery rather than send a pair of calls that cancel out — which also
-    /// clears a failure that is no longer about anything.
+    /// clears a failure that is no longer about anything. The stage behaves the same way: saved,
+    /// applied and then taken off the board again is a row with nothing to say.
     /// </remarks>
     private void ScheduleDelivery(DateTimeOffset at)
     {
@@ -398,7 +456,7 @@ public sealed class JobInterest : IUserOwned
     }
 
     /// <summary>
-    /// Records that the provider accepted a value.
+    /// Records that the provider accepted a hiding.
     /// </summary>
     /// <param name="hiddenAsSent">
     /// What was actually sent, not what the row says now. The two differ when somebody pressed the
@@ -410,10 +468,60 @@ public sealed class JobInterest : IUserOwned
     /// Re-queues itself when the decision moved on during the call, so the race ends in another
     /// round trip rather than in a provider left one decision behind.
     /// </remarks>
-    public void RecordDelivered(bool hiddenAsSent, DateTimeOffset at)
+    public void RecordHiddenDelivered(bool hiddenAsSent, DateTimeOffset at)
     {
         HiddenDelivered = hiddenAsSent;
         DeliveredAt = at;
+
+        ScheduleDelivery(at);
+    }
+
+    /// <summary>
+    /// Records that the provider accepted a stage.
+    /// </summary>
+    /// <param name="stageAsSent">The stage that was sent, which <see langword="null"/> means was a removal.</param>
+    /// <param name="outcomeAsSent">The outcome that went with it.</param>
+    /// <param name="at">When the provider agreed.</param>
+    /// <remarks>
+    /// <para>
+    /// Both values as sent rather than as the row now reads them, for the reason
+    /// <see cref="RecordHiddenDelivered"/> gives: the row can move while the call is in flight,
+    /// and recording where it ended up would claim a delivery of something never sent.
+    /// </para>
+    /// <para>
+    /// Delivering <see cref="PipelineStage.Closed"/> also records the hiding, because the provider
+    /// hides the job as a documented side effect of that stage — <c>etapa=encerrada</c> takes it
+    /// out of the catalogue there, and putting the stage back does not bring it back. Not
+    /// recording it would leave this instance believing the provider holds a job unhidden that it
+    /// holds hidden, and nothing would ever correct the difference because nothing would know of
+    /// it.
+    /// </para>
+    /// <para>
+    /// What follows is the reconciliation, not a special case. If nobody hid the job here,
+    /// <see cref="HiddenPending"/> is now true and the next pass unhides it at the provider —
+    /// which is the right answer, because hiding is a decision this person makes and closing a
+    /// process is not a way of making it. If they did hide it here, the two agree and nothing goes
+    /// out.
+    /// </para>
+    /// <para>
+    /// Which is also why a pass sends the stage before the hiding and never the other way round.
+    /// Unhiding first and then closing would re-hide the job at the provider and leave the pass
+    /// reporting success over a row it had just put back out of line.
+    /// </para>
+    /// </remarks>
+    public void RecordStageDelivered(
+        PipelineStage? stageAsSent,
+        PipelineOutcome? outcomeAsSent,
+        DateTimeOffset at)
+    {
+        StageDelivered = stageAsSent;
+        OutcomeDelivered = outcomeAsSent;
+        DeliveredAt = at;
+
+        if (stageAsSent == PipelineStage.Closed)
+        {
+            HiddenDelivered = true;
+        }
 
         ScheduleDelivery(at);
     }
@@ -537,4 +645,15 @@ public enum JobInterestDeliveryFailure
 
     /// <summary>No usable credential is stored, so nothing was asked of anybody.</summary>
     NoCredential = 7,
+
+    /// <summary>
+    /// 409 on the stage route: the account's list at the provider is full.
+    /// </summary>
+    /// <remarks>
+    /// About the account and not the decision, so it is deferred rather than given up on — the
+    /// person pruning their Rebase list fixes it, and discarding a perfectly good stage because
+    /// the far end was full would be the application forgetting something it was told. It is the
+    /// one deferred reason a screen should name, because waiting it out is not enough on its own.
+    /// </remarks>
+    ListFull = 8,
 }

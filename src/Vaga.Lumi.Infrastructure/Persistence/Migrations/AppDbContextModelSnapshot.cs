@@ -283,7 +283,15 @@ namespace Vaga.Lumi.Infrastructure.Persistence.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
 
+                    b.Property<string>("OutcomeDelivered")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
                     b.Property<string>("Stage")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("StageDelivered")
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
 
