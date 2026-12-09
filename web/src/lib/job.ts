@@ -7,6 +7,7 @@
 
 import { apiBaseUrl } from "@/lib/api";
 import { readInterest, type JobInterest } from "@/lib/interest";
+import { readEvents, type PipelineEvent } from "@/lib/pipeline";
 
 const TIMEOUT_MS = 4_000;
 
@@ -63,8 +64,15 @@ export type JobDetail = {
   /** Sanitised on the server. Rendered as Markdown, never as HTML. */
   descriptionMarkdown: string | null;
   match: JobMatchDetail | null;
-  /** Never null: a job nobody decided anything about is two falses. */
+  /** Never null: a job nobody decided anything about has no stage and is not hidden. */
   interest: JobInterest;
+  /**
+   * The newest rows of this process's history, most recent first.
+   *
+   * Empty for a job that is not in the pipeline, and for one that is but has
+   * had nothing said about it. The API caps the window; this page shows it all.
+   */
+  events: PipelineEvent[];
 };
 
 /**
@@ -197,6 +205,7 @@ export function readJob(body: unknown): JobDetail | null {
     descriptionMarkdown: text(row.descriptionMarkdown),
     match,
     interest,
+    events: readEvents(row.events),
   };
 }
 

@@ -77,7 +77,9 @@ internal sealed class JobListStore : IJobListStore
                     ? JobInterestState.None(row.Job.Slug)
                     : new JobInterestState(
                         row.Job.Slug,
-                        row.Interest.Tracked,
+                        row.Interest.Stage,
+                        row.Interest.StageSince,
+                        row.Interest.Outcome,
                         row.Interest.TrackedAt,
                         row.Interest.Hidden,
                         row.Interest.HiddenAt,
@@ -125,6 +127,13 @@ internal sealed class JobListStore : IJobListStore
         if (query.Status is { } status)
         {
             rows = rows.Where(row => row.Job.Status == status);
+        }
+
+        if (query.Stage is { } stage)
+        {
+            // A filter on the reader's own row, so a job with no row fails it: a job nobody is
+            // following is not "at stage Saved", it is not in the pipeline at all.
+            rows = rows.Where(row => row.Interest != null && row.Interest.Stage == stage);
         }
 
         if (query.Seniority is { } seniority)

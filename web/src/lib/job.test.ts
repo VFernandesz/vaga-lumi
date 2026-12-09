@@ -5,6 +5,9 @@ import { fetchJob, readJob, safeUrl } from "@/lib/job";
 /** A job nobody has decided anything about, as the API sends it. */
 const NOTHING_DECIDED = {
   tracked: false,
+  stage: null,
+  stageSince: null,
+  outcome: null,
   trackedAt: null,
   hidden: false,
   hiddenAt: null,
@@ -49,6 +52,7 @@ const STORED = {
     missing: [{ name: "Kubernetes", importance: "Bonus" }],
   },
   interest: NOTHING_DECIDED,
+  events: [],
 };
 
 function respondWith(body: unknown, init: ResponseInit = { status: 200 }) {
@@ -108,6 +112,9 @@ describe("readJob", () => {
       ...STORED,
       interest: {
         tracked: false,
+        stage: null,
+        stageSince: null,
+        outcome: null,
         trackedAt: null,
         hidden: true,
         hiddenAt: "x",
@@ -118,6 +125,9 @@ describe("readJob", () => {
 
     expect(job?.interest).toEqual({
       tracked: false,
+      stage: null,
+      stageSince: null,
+      outcome: null,
       trackedAt: null,
       hidden: true,
       hiddenAt: "x",
@@ -153,6 +163,7 @@ describe("readJob", () => {
       descriptionMarkdown: null,
       match: null,
       interest: NOTHING_DECIDED,
+      events: [],
     });
   });
 

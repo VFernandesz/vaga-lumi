@@ -15,6 +15,7 @@
 
 import { apiBaseUrl } from "@/lib/api";
 import { readInterest, type JobInterest } from "@/lib/interest";
+import { STAGES } from "@/lib/pipeline";
 import { HIRING_MODELS, SENIORITIES } from "@/lib/profile";
 
 const TIMEOUT_MS = 4_000;
@@ -62,6 +63,14 @@ export type JobFilters = {
   skill: string | null;
   seniority: string | null;
   hiringModel: string | null;
+  /**
+   * A pipeline stage, as the API spells it.
+   *
+   * The reader's own decision rather than anything the catalogue knows, which
+   * is why it is worth having beside the board: "em processo e ainda aberta"
+   * is a question about both halves, and the board cannot ask the other one.
+   */
+  stage: string | null;
   /** One of `SITUATIONS`. Never null: a missing one means open, as the API's does. */
   situation: string;
   /**
@@ -80,6 +89,7 @@ export const DEFAULT_FILTERS: JobFilters = {
   skill: null,
   seniority: null,
   hiringModel: null,
+  stage: null,
   situation: "abertas",
   includeHidden: false,
   page: 1,
@@ -131,6 +141,7 @@ export function parseFilters(params: RawSearchParams): JobFilters {
     skill: readSkill(single(params.skill)),
     seniority: readFrom(LEVELS, single(params.nivel)),
     hiringModel: readFrom(CONTRACTS, single(params.contrato)),
+    stage: readFrom(STAGES, single(params.etapa)),
     situation: readSituation(single(params.situacao)),
     includeHidden: readFlag(single(params.ocultas)),
     page: readPageNumber(single(params.pagina)),
@@ -155,6 +166,10 @@ export function toApiQuery(filters: JobFilters): string {
 
   if (filters.hiringModel !== null) {
     query.set("contract", filters.hiringModel);
+  }
+
+  if (filters.stage !== null) {
+    query.set("stage", filters.stage);
   }
 
   query.set("status", apiStatus(filters.situation));
@@ -197,6 +212,10 @@ export function toScreenQuery(filters: JobFilters, changes: Partial<JobFilters> 
 
   if (merged.hiringModel !== null) {
     query.set("contrato", urlWord(CONTRACTS, merged.hiringModel));
+  }
+
+  if (merged.stage !== null) {
+    query.set("etapa", urlWord(STAGES, merged.stage));
   }
 
   if (merged.situation !== DEFAULT_FILTERS.situation) {

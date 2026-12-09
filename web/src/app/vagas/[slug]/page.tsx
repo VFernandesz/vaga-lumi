@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 
 import { Advert } from "@/app/_components/advert";
 import { JobActions } from "@/app/_components/job-actions";
+import { PipelineNoteForm } from "@/app/_components/pipeline-note-form";
 import {
   IMPORTANCES,
   WORK_MODES,
@@ -14,6 +15,7 @@ import {
   type JobSkill,
 } from "@/lib/job";
 import { CONTRACTS, LEVELS, scoreBand } from "@/lib/jobs";
+import { describeEvent, outcomeLabel, stageLabel, type PipelineEvent } from "@/lib/pipeline";
 import { fetchCurrentUser } from "@/lib/session";
 
 export const metadata = {
@@ -165,6 +167,40 @@ function Score({ match }: { match: JobMatchDetail }) {
   );
 }
 
+/**
+ * What has happened in this process, newest first.
+ *
+ * The note is the reader's own text and is rendered as text: it goes into a
+ * paragraph, never through the Markdown renderer the advert uses, because
+ * nothing here asked for formatting and the one thing a history must not do is
+ * surprise the person who wrote it.
+ */
+function History({ events }: { events: PipelineEvent[] }) {
+  if (events.length === 0) {
+    return (
+      <p className="text-sm text-slate-600">
+        Nada anotado ainda. O que você escrever aqui fica só nesta instância.
+      </p>
+    );
+  }
+
+  return (
+    <ol className="flex flex-col gap-3 border-t border-slate-100 pt-4">
+      {events.map((event) => (
+        <li key={`${event.occurredAt}-${event.kind}-${event.note ?? ""}`} className="text-sm">
+          <p className="flex flex-wrap items-baseline gap-2">
+            <span className="font-medium text-slate-700">{describeEvent(event)}</span>
+            <span className="text-xs text-slate-500">{day(event.occurredAt)}</span>
+          </p>
+          {event.note === null ? null : (
+            <p className="mt-0.5 whitespace-pre-wrap text-slate-600">{event.note}</p>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function Facts({ job }: { job: JobDetail }) {
   const facts = [
     job.companyName,
@@ -254,6 +290,27 @@ async function Detail({ params }: { params: Params }) {
           <Score match={job.match} />
         )}
       </section>
+
+      {job.interest.stage === null ? null : (
+        <section className="flex flex-col gap-4 rounded-lg border border-slate-200 bg-white p-5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-sm font-medium text-slate-500">Processo</h2>
+            <p className="text-sm text-slate-600">
+              {stageLabel(job.interest.stage)}
+              {job.interest.outcome === null
+                ? ""
+                : ` · ${outcomeLabel(job.interest.outcome)}`}
+              {day(job.interest.stageSince) === null
+                ? ""
+                : ` desde ${day(job.interest.stageSince)}`}
+            </p>
+          </div>
+
+          <PipelineNoteForm slug={job.slug} />
+
+          <History events={job.events} />
+        </section>
+      )}
 
       {job.skills.length === 0 ? null : (
         <section className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-white p-5">

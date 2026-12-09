@@ -26,8 +26,12 @@ internal sealed class JobInterestConfiguration : IEntityTypeConfiguration<JobInt
         builder.HasIndex(interest => new { interest.UserId, interest.Hidden })
             .HasFilter("\"Hidden\"");
 
-        builder.HasIndex(interest => new { interest.UserId, interest.Tracked })
-            .HasFilter("\"Tracked\"");
+        // The board reads this one: every job of mine that is in the pipeline, which is a short
+        // list beside a catalogue of thousands. Filtered to the rows that are in it, so the index
+        // is the size of the board rather than of every job anybody ever touched, and ordered by
+        // stage because the board is read a column at a time.
+        builder.HasIndex(interest => new { interest.UserId, interest.Stage })
+            .HasFilter("\"Stage\" IS NOT NULL");
 
         // The outbox. Filtered to the rows with something scheduled, which is almost never more
         // than a handful, so the worker's "is there anything to do" runs against an index the size
@@ -42,8 +46,18 @@ internal sealed class JobInterestConfiguration : IEntityTypeConfiguration<JobInt
             .HasForeignKey(interest => interest.JobId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        builder.Property(interest => interest.Tracked).IsRequired();
         builder.Property(interest => interest.Hidden).IsRequired();
+
+        // Nullable, and that is the model: no stage means not in the pipeline, which is the
+        // provider's own shape. Text for the reason the failure enum below is.
+        builder.Property(interest => interest.Stage)
+            .HasConversion<string>()
+            .HasMaxLength(16);
+
+        builder.Property(interest => interest.Outcome)
+            .HasConversion<string>()
+            .HasMaxLength(16);
+
         builder.Property(interest => interest.HiddenDelivered).IsRequired();
         builder.Property(interest => interest.DeliveryAttempts).IsRequired();
 

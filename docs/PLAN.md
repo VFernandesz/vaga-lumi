@@ -58,13 +58,14 @@ O `slug` da Rebase é a chave natural de cada vaga; todo dado pessoal pertence a
 | `Profile` | Id, UserId, Skills (com peso e anos), TargetLevel, Preferences (jsonb) | Base da pontuação |
 | `Resume` | Id, UserId, Version, ContentJson, CreatedAt | Currículo base estruturado, versionado |
 | `JobMatch` | JobId, UserId, Score, MatchedSkills, MissingSkills, AlgorithmVersion, ComputedAt | Recalculado quando a vaga ou o perfil mudam |
-| `Application` | Id, UserId, JobId (ou ExternalJobId), Stage, Notes, AppliedAt, UpdatedAt | Kanban; histórico de mudanças em `ApplicationEvent` |
+| `JobInterest` | Id, UserId, JobId, Stage, StageSince, Outcome, TrackedAt, Hidden, HiddenAt, estado da entrega | A decisão sobre uma vaga: a etapa do pipeline e a ocultação. Acompanhar é ter etapa |
+| `JobInterestEvent` | Id, UserId, JobInterestId, Kind, FromStage, ToStage, Outcome, Note, OccurredAt, RecordedAt | Histórico do processo: mudanças de etapa e notas. Só cresce, e sobrevive a sair da lista |
 | `ExternalJob` | Id, UserId, Url, Title, Company, DescriptionMd, RebaseExternalId | Vagas de LinkedIn, Indeed etc., espelhadas em `/eu/externas` |
 | `TailoredResume` | Id, ApplicationId, ResumeVersion, PdfObjectKey, PromptVersion, CreatedAt | PDF guardado fora do banco, em volume local por enquanto |
 | `SyncRun` | Id, StartedAt, FinishedAt, Created, Updated, Closed, Error | Auditoria e observabilidade da sincronização |
 | `AuditLog` | Id, UserId, Action, TargetId, Ip, At | Ações sensíveis: login, troca de token, exportação |
 
-**Índices:** `Job(Slug)` único; `Job(Status, LastSeenAt)`; GIN em `Job.Skills`; `JobMatch(UserId, Score DESC)`; `Application(UserId, Stage)`.
+**Índices:** `Job(Slug)` único; `Job(Status, LastSeenAt)`; GIN em `Job.Skills`; `JobMatch(UserId, Score DESC)`; `JobInterest(UserId, Stage)` parcial; `JobInterestEvent(JobInterestId, OccurredAt DESC)`.
 
 **Migrações:** EF Core Migrations versionadas no repositório e aplicadas por um passo separado do deploy, nunca pela aplicação ao subir.
 
@@ -223,7 +224,9 @@ A API é versionada em `/api/v1`, publica o OpenAPI e exige sessão em todas as 
 | `GET /jobs` | Lista com nota e filtros (`minScore`, `skill`, `level`, `contract`, `status`, `page`) | Tamanho de página com teto |
 | `GET /jobs/{slug}` | Detalhe com motivo da nota | Markdown já sanitizado |
 | `PUT`/`DELETE /jobs/{slug}/tracking`, `/hidden` | Acompanhar e ocultar | Ocultar vai para a *outbox* rumo à Rebase; acompanhar fica local até a fase 4 |
-| `GET /applications`, `POST /applications`, `PATCH /applications/{id}` | Kanban | Mudança de estágio gera `ApplicationEvent` |
+| `GET /pipeline` | O quadro, com as cinco etapas sempre | Projeção pessoal, limitada em número de cartões |
+| `PUT /jobs/{slug}/stage` | Move o processo de etapa | Idempotente; desfecho só com `Closed`; gera uma linha no histórico |
+| `POST /jobs/{slug}/events` | Anota algo no histórico sem mexer na etapa | 409 se a vaga não estiver na lista; nota de até 2000 caracteres |
 | `POST /external-jobs` | Vaga externa por link | Só aceita `https`; o servidor não baixa a URL |
 | `GET /profile`, `PUT /profile` | Skills e preferências | Recalcula `JobMatch` em segundo plano |
 | `GET /resumes`, `POST /resumes` | Currículo base versionado | Limite de tamanho |
@@ -242,12 +245,12 @@ Next.js com App Router e TypeScript estrito; o front só conversa com a minha AP
 | --- | --- |
 | Vagas | Lista com nota, motivo e filtros na URL; ações de acompanhar e ocultar |
 | Detalhe da vaga | Anúncio, skills que tenho e que faltam, botão "preparar candidatura" |
-| Pipeline | Kanban arrastável por estágio, com notas e datas |
+| Processos | Quadro por etapa, com notas e datas. Arrastar fica para depois: *drag and drop* acessível por teclado é uma tarefa própria |
 | Currículos | Currículo base e PDFs adaptados por vaga |
 | Perfil | Skills com peso, nível-alvo, preferência de contrato |
 | Configurações | Token da Rebase (só "configurado em \<data>", nunca o valor), exclusão de conta |
 
-**Escolhas técnicas:** TanStack Query para cache e estados de carregamento; shadcn/ui com Tailwind; dnd-kit no kanban; Zod para validar formulários no cliente (a validação que vale é a do servidor); Playwright para os fluxos principais.
+**Escolhas técnicas:** TanStack Query para cache e estados de carregamento; shadcn/ui com Tailwind; dnd-kit no quadro, quando o arrastar chegar; Zod para validar formulários no cliente (a validação que vale é a do servidor); Playwright para os fluxos principais.
 
 **Modo demonstração:** um perfil e vagas fictícios permitem que recrutadores vejam o projeto rodando sem token e sem dados reais.
 
@@ -324,7 +327,8 @@ Seis fases em sequência; cada uma termina com algo demonstrável e com os contr
 
 **Fase 4 — Pipeline e currículo adaptado** (pronta quando gero um PDF por vaga e acompanho a candidatura)
 
-- [ ] Kanban com histórico de estágios (e, com ele, `PUT`/`DELETE /eu/vagas/{slug}`: acompanhar só vai para a Rebase quando houver etapa, porque o `DELETE` leva junto o histórico do processo)
+- [x] Kanban com histórico de estágios, local por enquanto
+- [ ] Levar a etapa para a Rebase (`PUT`/`DELETE /eu/vagas/{slug}`), lembrando que `encerrada` também oculta a vaga lá
 - [ ] Currículo base estruturado e versionado
 - [ ] Geração do currículo adaptado (saída validada por esquema) e PDF com QuestPDF
 - [ ] Rate limit e teto de custo na geração

@@ -83,6 +83,7 @@ public static class DependencyInjection
         services.AddScoped<IJobListStore, JobListStore>();
         services.AddScoped<IJobDetailStore, JobDetailStore>();
         services.AddScoped<IJobInterestStore, JobInterestStore>();
+        services.AddScoped<IPipelineStore, PipelineStore>();
         services.AddScoped<ISyncRunStore, SyncRunStore>();
         services.AddScoped<IInterestOutbox, InterestOutboxStore>();
         services.AddScoped<IInterestOutboxTargets, InterestOutboxTargets>();

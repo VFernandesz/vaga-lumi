@@ -52,16 +52,9 @@ internal static class JobEndpoints
             JobReader reader,
             CancellationToken cancellationToken) =>
         {
-            // The only thing worth checking before asking the database: a path segment longer than
-            // any slug can be is not a job, and turning it into a query would be work done for an
-            // answer already known. Anything else that is not a job is a 404, because "no such
-            // job" is the honest answer to a well-formed slug nobody has.
-            if (slug.Length > Job.SlugMaxLength)
+            if (TooLong(slug) is { } refusal)
             {
-                return Results.ValidationProblem(new Dictionary<string, string[]>
-                {
-                    ["slug"] = [$"A slug cannot be longer than {Job.SlugMaxLength} characters."],
-                });
+                return refusal;
             }
 
             var job = await reader.FindAsync(slug, cancellationToken).ConfigureAwait(false);
@@ -72,7 +65,103 @@ internal static class JobEndpoints
 
         MapInterest(group, "tracking", "Tracking", JobInterestAction.Track, JobInterestAction.Untrack);
         MapInterest(group, "hidden", "Hidden", JobInterestAction.Hide, JobInterestAction.Unhide);
+
+        // Where the process stands. A PUT, because a stage is a value being set rather than an
+        // event being posted: sending the same stage twice leaves one process at one stage, which
+        // is what makes a flaky connection harmless. Taking the job off the board is the DELETE
+        // on `tracking` above, not a stage of its own.
+        group.MapPut("/{slug}/stage", async (
+            string slug,
+            MoveStageRequest request,
+            IValidator<MoveStageRequest> validator,
+            IJobInterestStore store,
+            CancellationToken cancellationToken) =>
+        {
+            if (TooLong(slug) is { } refusal)
+            {
+                return refusal;
+            }
+
+            var validation = await validator
+                .ValidateAsync(request, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (!validation.IsValid)
+            {
+                return Results.ValidationProblem(validation.ToDictionary());
+            }
+
+            var applied = await store
+                .MoveAsync(slug, PipelineWire.ToMove(request), cancellationToken)
+                .ConfigureAwait(false);
+
+            return applied is { } result ? Results.Ok(Describe(result.State)) : Results.NotFound();
+        })
+        .AddEndpointFilter<AntiforgeryFilter>()
+        .WithName("MoveStage");
+
+        // Something that happened, without moving anything. A POST, because each call adds a row:
+        // two identical notes are two things said, and the one case where repeating it by accident
+        // is unwelcome — a double-submitted form — is cheaper to fix with another note than with a
+        // method that pretends the history is a value.
+        group.MapPost("/{slug}/events", async (
+            string slug,
+            AddEventRequest request,
+            IValidator<AddEventRequest> validator,
+            IJobInterestStore store,
+            CancellationToken cancellationToken) =>
+        {
+            if (TooLong(slug) is { } refusal)
+            {
+                return refusal;
+            }
+
+            var validation = await validator
+                .ValidateAsync(request, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (!validation.IsValid)
+            {
+                return Results.ValidationProblem(validation.ToDictionary());
+            }
+
+            var written = await store
+                .AddNoteAsync(slug, PipelineWire.ToNote(request), cancellationToken)
+                .ConfigureAwait(false);
+
+            return written.Outcome switch
+            {
+                PipelineWriteOutcome.Done => Results.Ok(Describe(written.Event!)),
+                PipelineWriteOutcome.NoSuchJob => Results.NotFound(),
+
+                // The job exists and the note does not fit it yet: a 409 and not a 404, so a
+                // client can tell "no such job" from "save it first".
+                PipelineWriteOutcome.NotInThePipeline => Results.Problem(
+                    title: "This job is not in your pipeline.",
+                    detail: "Save the job before writing in its history.",
+                    statusCode: StatusCodes.Status409Conflict),
+                _ => throw new InvalidOperationException($"Unknown outcome {written.Outcome}."),
+            };
+        })
+        .AddEndpointFilter<AntiforgeryFilter>()
+        .WithName("AddJobEvent");
     }
+
+    /// <summary>
+    /// The one check worth making before asking the database.
+    /// </summary>
+    /// <remarks>
+    /// A path segment longer than any slug can be is not a job, and turning it into a query would
+    /// be work done for an answer already known. Anything else that is not a job is a 404,
+    /// because "no such job" is the honest answer to a well-formed slug nobody has.
+    /// </remarks>
+    private static IResult? TooLong(string slug) =>
+        slug.Length <= Job.SlugMaxLength
+            ? null
+            : Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["slug"] = [$"A slug cannot be longer than {Job.SlugMaxLength} characters."],
+            });
 
     /// <summary>
     /// One decision as a pair of routes on a sub-resource of the job.
@@ -122,12 +211,9 @@ internal static class JobEndpoints
         IJobInterestStore store,
         CancellationToken cancellationToken) =>
     {
-        if (slug.Length > Job.SlugMaxLength)
+        if (TooLong(slug) is { } refusal)
         {
-            return Results.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["slug"] = [$"A slug cannot be longer than {Job.SlugMaxLength} characters."],
-            });
+            return refusal;
         }
 
         var applied = await store
@@ -141,6 +227,9 @@ internal static class JobEndpoints
 
     private static JobInterestResponse Describe(JobInterestState interest) => new(
         interest.Tracked,
+        interest.Stage?.ToString(),
+        interest.StageSince,
+        interest.Outcome?.ToString(),
         interest.TrackedAt,
         interest.Hidden,
         interest.HiddenAt,
@@ -185,7 +274,17 @@ internal static class JobEndpoints
                 [.. match.Matched.Select(Describe)],
                 [.. match.Missing.Select(Describe)])
             : null,
-        Describe(job.Interest));
+        Describe(job.Interest),
+        [.. job.Events.Select(Describe)]);
+
+    /// <summary>One row of the process's history, newest first as the store read them.</summary>
+    private static PipelineEventResponse Describe(PipelineEventView row) => new(
+        row.Kind.ToString(),
+        row.FromStage?.ToString(),
+        row.ToStage?.ToString(),
+        row.Outcome?.ToString(),
+        row.Note,
+        row.OccurredAt);
 
     private static JobSkillResponse Describe(JobSkill skill) =>
         new(skill.Name, skill.Importance.ToString());

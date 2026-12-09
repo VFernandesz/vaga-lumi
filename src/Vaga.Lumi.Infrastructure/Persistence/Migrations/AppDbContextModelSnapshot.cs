@@ -279,8 +279,16 @@ namespace Vaga.Lumi.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("JobId")
                         .HasColumnType("uuid");
 
-                    b.Property<bool>("Tracked")
-                        .HasColumnType("boolean");
+                    b.Property<string>("Outcome")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("Stage")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTimeOffset?>("StageSince")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTimeOffset?>("TrackedAt")
                         .HasColumnType("timestamp with time zone");
@@ -304,10 +312,60 @@ namespace Vaga.Lumi.Infrastructure.Persistence.Migrations
                     b.HasIndex("UserId", "JobId")
                         .IsUnique();
 
-                    b.HasIndex("UserId", "Tracked")
-                        .HasFilter("\"Tracked\"");
+                    b.HasIndex("UserId", "Stage")
+                        .HasFilter("\"Stage\" IS NOT NULL");
 
                     b.ToTable("JobInterests");
+                });
+
+            modelBuilder.Entity("Vaga.Lumi.Domain.Interests.JobInterestEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("FromStage")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid>("JobInterestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Outcome")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ToStage")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "OccurredAt")
+                        .IsDescending(false, true);
+
+                    b.HasIndex("JobInterestId", "OccurredAt", "Id")
+                        .IsDescending(false, true, true);
+
+                    b.ToTable("JobInterestEvents");
                 });
 
             modelBuilder.Entity("Vaga.Lumi.Domain.Matching.JobMatch", b =>
@@ -472,6 +530,15 @@ namespace Vaga.Lumi.Infrastructure.Persistence.Migrations
                     b.HasOne("Vaga.Lumi.Domain.Catalog.Job", null)
                         .WithMany()
                         .HasForeignKey("JobId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Vaga.Lumi.Domain.Interests.JobInterestEvent", b =>
+                {
+                    b.HasOne("Vaga.Lumi.Domain.Interests.JobInterest", null)
+                        .WithMany()
+                        .HasForeignKey("JobInterestId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

@@ -25,8 +25,8 @@ que você pode contestar, e acompanha cada candidatura até o fim.
   banco, então o seu histórico sobrevive.
 - **Pontua todas as vagas, não esconde nenhuma.** Nota de 0 a 100 contra o seu perfil, usada só
   para ordenar e filtrar. Cada nota mostra o motivo: *tem C#, PostgreSQL · falta Go, Kafka*.
-- **Acompanha as candidaturas.** Kanban com histórico de estágios, sincronizado com a sua lista
-  na Rebase.
+- **Acompanha as candidaturas.** Quadro com as cinco etapas da Rebase e o histórico de cada
+  processo — o que mudou, quando, e o que você anotou.
 - **Adapta o currículo por vaga.** O seu currículo base reorganizado para destacar o que o anúncio
   pede, exportado em PDF. Nunca inventa experiência.
 
@@ -70,6 +70,14 @@ funcionalidades acima, não. O [`docs/PLAN.md`](docs/PLAN.md) acompanha as seis 
 | Acompanhar e ocultar uma vaga, com a decisão guardada por usuário | pronto |
 | *Outbox* que leva a ocultação para a Rebase, com repetição e *backoff* | pronto |
 
+| Fase 4 — pipeline e currículo | |
+| --- | --- |
+| Quadro por etapa, com histórico de mudanças e notas | pronto |
+| Levar a etapa para a Rebase | a fazer |
+| Currículo base estruturado e versionado | a fazer |
+| Currículo adaptado por vaga, validado por esquema, em PDF | a fazer |
+| *Rate limit* e teto de custo na geração | a fazer |
+
 As fases 0, 1 e 2 estão completas: dá para entrar, guardar o token, e o catálogo de vagas se
 atualiza sozinho duas vezes ao dia, isolado por usuário. A Fase 3 está em andamento — o perfil de
 skills com pesos já existe, grafias diferentes da mesma skill contam como uma (`.NET Core` e
@@ -81,9 +89,14 @@ contrato. Dá para seguir uma vaga e ocultar as que não interessam: ocultar tir
 do catálogo — a URL dela continua valendo e é lá que ela volta —, e a decisão é sua, invisível para
 qualquer outra conta da instância. Ocultar também chega ao painel da Rebase: uma fila no banco
 leva a decisão em segundo plano, em até meio minuto, com repetição e espera crescente — e, se não
-der, a tela diz em vez de fingir que deu. Seguir fica só aqui de propósito: na Rebase, tirar uma
-vaga de "Minhas vagas" apaga junto o histórico do processo, então essa chamada só entra com o
-pipeline da fase 4, que é quem sabe a etapa. Falta o pipeline e o currículo adaptado.
+der, a tela diz em vez de fingir que deu. As vagas salvas viram processos num quadro de cinco etapas — Salva, Aplicada, Em processo, Com
+oferta, Encerrada —, as mesmas da Rebase, para que nada se perca na tradução quando a etapa
+começar a ser enviada para lá. Cada mudança e cada nota ficam no histórico da vaga, com a data em
+que aconteceram (dá para anotar hoje uma conversa de terça). As colunas vivas mostram primeiro
+quem está esperando há mais tempo, que é o que costuma precisar de um empurrão; a encerrada mostra
+as mais recentes. Tirar uma vaga da lista **não** apaga o histórico — na Rebase apaga, e é
+justamente por isso que a etapa ainda não vai para lá: a chamada que a escreve precisa de uma fila
+própria, e a tela diz que por enquanto o quadro é local. Falta isso e o currículo adaptado.
 
 ## Como é construído
 

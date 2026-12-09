@@ -3,8 +3,8 @@ using Vaga.Lumi.Domain.Catalog;
 namespace Vaga.Lumi.Domain.Interests;
 
 /// <summary>
-/// What one person has decided about one job: that they are following it, that they do not want to
-/// see it again, or both at different times.
+/// What one person has decided about one job: where it stands in their pipeline, that they do not
+/// want to see it again, or both at different times.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -14,16 +14,24 @@ namespace Vaga.Lumi.Domain.Interests;
 /// shared by everybody here. A flag on the job would hide one person's rejects from everyone.
 /// </para>
 /// <para>
-/// Two independent facts rather than one state, because they answer different questions: following
-/// is "I want to come back to this", hiding is "stop showing me this". A job can be followed and
-/// then hidden — a process that ended badly is the obvious case — and collapsing them into a single
-/// enum would make that unrepresentable.
+/// Two independent facts rather than one state, because they answer different questions: the
+/// stage is "where this process is", hiding is "stop showing me this". A job can be in the
+/// pipeline and hidden at once — a process that ended badly is the obvious case — and collapsing
+/// them into a single value would make that unrepresentable.
 /// </para>
 /// <para>
-/// The row survives being emptied. Untracking and unhiding leave <see cref="Tracked"/> and
-/// <see cref="Hidden"/> false rather than deleting it, which keeps this the one place anything
-/// personal about a job can hang: the pipeline card in phase 4, and the delivery state of the call
-/// that tells the provider. Deleting and recreating would cost a round trip to save a row.
+/// There is no separate "following" flag. <see cref="Stage"/> being set <em>is</em> following,
+/// which is the provider's own model: a job is in "Minhas vagas" with a stage, or it is not in the
+/// list. A boolean beside the stage would have allowed a followed job with nowhere to be and a
+/// stage nobody follows, and the first thing anything reading it would have to do is decide which
+/// of the two to believe.
+/// </para>
+/// <para>
+/// The row survives being emptied. Leaving the pipeline and unhiding leave <see cref="Stage"/>
+/// null and <see cref="Hidden"/> false rather than deleting it, which keeps this the one place
+/// anything personal about a job hangs: the pipeline card, its history
+/// (<see cref="JobInterestEvent"/>), and the delivery state of the call that tells the provider.
+/// Deleting and recreating would cost a round trip to save a row.
 /// </para>
 /// </remarks>
 public sealed class JobInterest : IUserOwned
@@ -39,16 +47,47 @@ public sealed class JobInterest : IUserOwned
 
     public Guid JobId { get; private set; }
 
-    /// <summary>Whether this person is following the job.</summary>
-    public bool Tracked { get; private set; }
+    /// <summary>
+    /// Where the process stands, or <see langword="null"/> when the job is not in the pipeline.
+    /// </summary>
+    public PipelineStage? Stage { get; private set; }
 
-    /// <summary>When following started, or <see langword="null"/> while it is not followed.</summary>
+    /// <summary>
+    /// When the current stage began, or <see langword="null"/> outside the pipeline.
+    /// </summary>
+    /// <remarks>
+    /// The event's date and not the clock's, so back-dating an application to the Tuesday it was
+    /// sent makes "aplicada há 3 dias" true. It is what the board sorts a column by: the oldest
+    /// thing in a stage is the one that has been waiting, and the one worth a nudge.
+    /// </remarks>
+    public DateTimeOffset? StageSince { get; private set; }
+
+    /// <summary>
+    /// How the process ended, set only at <see cref="PipelineStage.Closed"/>.
+    /// </summary>
+    /// <remarks>
+    /// Cleared by moving out of <see cref="PipelineStage.Closed"/>, the way the provider does it:
+    /// a process that reopened has no ending yet, and a stale one would be read as the ending of
+    /// whatever happens next.
+    /// </remarks>
+    public PipelineOutcome? Outcome { get; private set; }
+
+    /// <summary>
+    /// When the job entered the pipeline, or <see langword="null"/> while it is not in it.
+    /// </summary>
+    /// <remarks>
+    /// Not the same as <see cref="StageSince"/>, and kept beside it because the two answer
+    /// different questions: this one is how long the job has been on the board at all, which does
+    /// not reset when it moves between columns. Leaving the pipeline clears it — a job saved again
+    /// next month is on the board from next month, not from the first time it caught somebody's
+    /// eye.
+    /// </remarks>
     public DateTimeOffset? TrackedAt { get; private set; }
 
     /// <summary>Whether the job is hidden from this person's list.</summary>
     public bool Hidden { get; private set; }
 
-    /// <inheritdoc cref="TrackedAt"/>
+    /// <summary>When it was hidden, or <see langword="null"/> while it is not.</summary>
     public DateTimeOffset? HiddenAt { get; private set; }
 
     /// <summary>When this person first decided anything about this job.</summary>
@@ -64,8 +103,18 @@ public sealed class JobInterest : IUserOwned
     /// </remarks>
     public DateTimeOffset UpdatedAt { get; private set; }
 
+    /// <summary>
+    /// Whether the job is in this person's pipeline at all.
+    /// </summary>
+    /// <remarks>
+    /// Derived rather than stored, which is the whole of what the two fields this replaced bought.
+    /// The word stays because the screens and the API say it: the button is "Salvar", the question
+    /// it answers is "am I following this job", and the answer is "it has a stage".
+    /// </remarks>
+    public bool Tracked => Stage is not null;
+
     /// <summary>A row that has nothing left to say.</summary>
-    public bool IsEmpty => !Tracked && !Hidden;
+    public bool IsEmpty => Stage is null && !Hidden;
 
     /// <summary>
     /// What the provider was last told about hiding, as far as this instance knows.
@@ -83,11 +132,11 @@ public sealed class JobInterest : IUserOwned
     /// not hidden" lead to the same call, so distinguishing them would only add a state.
     /// </para>
     /// <para>
-    /// Only hiding is delivered. Following is kept here and nowhere else on purpose: the
-    /// provider's equivalent is a job in "Minhas vagas" <em>with a stage</em>, and its
-    /// <c>DELETE</c> takes the process history with it — so forwarding an unfollow would destroy,
-    /// in somebody's real account, the record of a process this application cannot yet even show.
-    /// Phase 4 owns the stage, and the call that writes it belongs there with it.
+    /// Only hiding is delivered so far. <see cref="Stage"/> is not: the provider's
+    /// <c>PUT /eu/vagas/{slug}</c> would take it, and its <c>DELETE</c> takes the process history
+    /// along with the job — so the queue for the stage needs a shape of its own, and it gets one
+    /// in its own change rather than riding in on this one. Until then the board is local, which
+    /// the screen says.
     /// </para>
     /// </remarks>
     public bool HiddenDelivered { get; private set; }
@@ -161,31 +210,159 @@ public sealed class JobInterest : IUserOwned
     /// Applies one decision.
     /// </summary>
     /// <returns>
-    /// Whether anything changed. Every action is idempotent, which is what lets the route be a
-    /// <c>PUT</c> or a <c>DELETE</c> and the answer the same either way — and what will let the
-    /// call that forwards this to the provider be retried without a second thought.
+    /// Whether anything changed, and the history row to write if it did. Every action is
+    /// idempotent, which is what lets the route be a <c>PUT</c> or a <c>DELETE</c> and the answer
+    /// the same either way — and what lets the call that forwards this to the provider be retried
+    /// without a second thought.
     /// </returns>
-    public bool Apply(JobInterestAction action, DateTimeOffset at) => action switch
+    public JobInterestChange Apply(JobInterestAction action, DateTimeOffset at) => action switch
     {
-        JobInterestAction.Track => SetTracked(true, at),
-        JobInterestAction.Untrack => SetTracked(false, at),
-        JobInterestAction.Hide => SetHidden(true, at),
-        JobInterestAction.Unhide => SetHidden(false, at),
+        JobInterestAction.Track => Save(at),
+        JobInterestAction.Untrack => Leave(at),
+        JobInterestAction.Hide => new JobInterestChange(SetHidden(true, at)),
+        JobInterestAction.Unhide => new JobInterestChange(SetHidden(false, at)),
         _ => throw new ArgumentOutOfRangeException(nameof(action), action, "Unknown action."),
     };
 
-    private bool SetTracked(bool tracked, DateTimeOffset at)
+    /// <summary>
+    /// Puts the job on the board, at <see cref="PipelineStage.Saved"/>.
+    /// </summary>
+    /// <remarks>
+    /// A job already on the board is left where it is, which is the one thing this must get right:
+    /// "Salvar" pressed twice, or pressed on a job that reached an interview three weeks ago, must
+    /// not send a live process back to the first column. That is why it is not
+    /// <c>MoveTo(Saved)</c> — that call is a move, and this one is an arrival.
+    /// </remarks>
+    private JobInterestChange Save(DateTimeOffset at) =>
+        Stage is null ? MoveTo(PipelineStage.Saved, null, null, at, at) : default;
+
+    /// <summary>
+    /// Takes the job off the board.
+    /// </summary>
+    /// <remarks>
+    /// The history stays. The provider's equivalent call destroys it; this one cannot, because the
+    /// only thing standing between a misclick and the record of four interviews would be how
+    /// carefully somebody aimed.
+    /// </remarks>
+    private JobInterestChange Leave(DateTimeOffset at) =>
+        Stage is null ? default : MoveTo(null, null, null, at, at);
+
+    /// <summary>
+    /// Moves the process, and says what to record about the move.
+    /// </summary>
+    /// <param name="stage">
+    /// Where it goes, or <see langword="null"/> to take it off the board.
+    /// </param>
+    /// <param name="outcome">
+    /// How it ended, which only <see cref="PipelineStage.Closed"/> may carry. Moving out of
+    /// <c>Closed</c> clears whatever was there.
+    /// </param>
+    /// <param name="note">What to say about the move, or nothing.</param>
+    /// <param name="occurredAt">When the move happened, which may be in the past.</param>
+    /// <param name="at">Now.</param>
+    /// <returns>
+    /// The change, empty when the asked-for state is the state it was already in. An outcome
+    /// correction at <c>Closed</c> counts as a change: "sem resposta" and "não passei" are
+    /// different endings, and overwriting one with the other silently would lose the only thing
+    /// the row had left to say.
+    /// </returns>
+    /// <exception cref="ArgumentException">
+    /// An outcome outside <see cref="PipelineStage.Closed"/>. The API refuses it first, with the
+    /// field named; reaching this means something inside the application built the move wrongly.
+    /// </exception>
+    public JobInterestChange MoveTo(
+        PipelineStage? stage,
+        PipelineOutcome? outcome,
+        string? note,
+        DateTimeOffset occurredAt,
+        DateTimeOffset at)
     {
-        if (Tracked == tracked)
+        if (stage is { } target && !Enum.IsDefined(target))
         {
-            return false;
+            throw new ArgumentOutOfRangeException(nameof(stage), stage, "Unknown stage.");
         }
 
-        Tracked = tracked;
-        TrackedAt = tracked ? at : null;
+        if (outcome is { } ending)
+        {
+            if (!Enum.IsDefined(ending))
+            {
+                throw new ArgumentOutOfRangeException(nameof(outcome), outcome, "Unknown outcome.");
+            }
+
+            if (stage != PipelineStage.Closed)
+            {
+                throw new ArgumentException(
+                    "Only a closed process has an outcome.", nameof(outcome));
+            }
+        }
+
+        // Nothing to take off the board, and so nothing a note could be about either. Without
+        // this, "stop following" on a job nobody follows would write a row to say so.
+        if (stage is null && Stage is null)
+        {
+            return default;
+        }
+
+        // Past the guard above, an outcome implies Closed, so the request's outcome is also what
+        // the row will hold. Re-deriving it here read as a second rule and was a copy of the
+        // first: no test could tell the two apart, which is what a sabotage pass is for.
+        if (Stage == stage && Outcome == outcome && string.IsNullOrWhiteSpace(note))
+        {
+            return default;
+        }
+
+        var moved = Stage != stage || Outcome != outcome;
+        var from = Stage;
+
+        // Only a move touches where the process is and how long it has been there. A note left on
+        // a stage that did not change must not restart its clock, or every phone call written
+        // down would make an application look freshly sent.
+        if (moved)
+        {
+            Stage = stage;
+            Outcome = outcome;
+            StageSince = stage is null ? null : occurredAt;
+            TrackedAt = stage is null ? null : TrackedAt ?? occurredAt;
+        }
+
         UpdatedAt = at;
 
-        return true;
+        // A note on a stage that did not move is a note, not a move — the same reading the
+        // provider gives it, and the one that keeps the history from filling with "Aplicada →
+        // Aplicada" rows every time somebody writes down a phone call.
+        return new JobInterestChange(
+            Changed: true,
+            Event: moved
+                ? JobInterestEvent.Moved(this, from, stage, outcome, note, occurredAt, at)
+                : JobInterestEvent.Said(this, JobInterestEventKind.Note, note!, occurredAt, at));
+    }
+
+    /// <summary>
+    /// Records something that happened, without moving the process.
+    /// </summary>
+    /// <remarks>
+    /// Only for a job on the board. A note about a job nobody is following would be a row with
+    /// nowhere to be read — the history is drawn beside a card — so the caller checks
+    /// <see cref="Tracked"/> and answers 409 rather than letting this throw.
+    /// </remarks>
+    public JobInterestEvent AddNote(
+        JobInterestEventKind kind,
+        string note,
+        DateTimeOffset occurredAt,
+        DateTimeOffset at)
+    {
+        if (Stage is null)
+        {
+            throw new InvalidOperationException(
+                "A job that is not in the pipeline has no history to add to.");
+        }
+
+        var said = JobInterestEvent.Said(this, kind, note, occurredAt, at);
+
+        // Activity on the process, so the board's "last touched" moves even though no column did.
+        UpdatedAt = at;
+
+        return said;
     }
 
     private bool SetHidden(bool hidden, DateTimeOffset at)
@@ -289,6 +466,22 @@ public sealed class JobInterest : IUserOwned
 }
 
 /// <summary>
+/// What one call to <see cref="JobInterest"/> did.
+/// </summary>
+/// <param name="Changed">
+/// <see langword="false"/> when the call asked for what was already true, which a double click
+/// and a retried delivery both produce. The route answers the same either way — that is what
+/// makes it idempotent — but nothing downstream should treat a no-op as a fresh decision.
+/// </param>
+/// <param name="Event">
+/// The history row to write, or <see langword="null"/> when there is nothing to record. Returned
+/// rather than hung on a collection so the caller inserts it explicitly: a child added to a
+/// navigation property that was never loaded is the kind of write that works until the day
+/// something reads the collection first.
+/// </param>
+public readonly record struct JobInterestChange(bool Changed, JobInterestEvent? Event = null);
+
+/// <summary>
 /// The four things a person can decide about a job.
 /// </summary>
 /// <remarks>
@@ -297,8 +490,12 @@ public sealed class JobInterest : IUserOwned
 /// </remarks>
 public enum JobInterestAction
 {
+    /// <summary>Put it on the board at <see cref="PipelineStage.Saved"/>, if it is not on it.</summary>
     Track = 1,
+
+    /// <summary>Take it off the board, keeping the history.</summary>
     Untrack = 2,
+
     Hide = 3,
     Unhide = 4,
 }
