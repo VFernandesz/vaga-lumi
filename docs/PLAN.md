@@ -330,7 +330,7 @@ Seis fases em sequência; cada uma termina com algo demonstrável e com os contr
 - [x] Kanban com histórico de estágios
 - [x] Levar a etapa para a Rebase (`PUT`/`DELETE /eu/vagas/{slug}`), pelo mesmo *outbox* da ocultação; `encerrada` também oculta a vaga lá, e a passada desoculta de volta quando a ocultação não foi decisão daqui
 - [ ] Levar o histórico para a Rebase: nota é evento, não estado, e pede fila por evento com dedupe próprio
-- [ ] Currículo base estruturado e versionado
+- [x] Currículo base estruturado e versionado: cada edição é uma versão imutável, salvar sem mudar nada não cria versão
 - [ ] Geração do currículo adaptado (saída validada por esquema) e PDF com QuestPDF
 - [ ] Rate limit e teto de custo na geração
 

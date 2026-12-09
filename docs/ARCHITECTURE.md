@@ -65,15 +65,15 @@ closes a project cycle. The tests cover what MSBuild cannot see, such as `Api �
 
 | Project | Today | Planned |
 | --- | --- | --- |
-| `Vaga.Lumi.Domain` | `User`, `UserSession`, `ProviderCredential`, `ProviderToken`, `AuditLog`, `Job`, `SyncRun`, `CatalogJob`, `Profile`, `ProfileSkill`, `SkillKey`, `SkillVocabulary`, `IUserOwned`, `JobScorer`, `MatchScore`, `JobMatch`, `JobInterest`, `JobInterestEvent`, `PipelineStage`, `PipelineOutcome` | the tailored resume |
-| `Vaga.Lumi.Application` | the ports (`ICurrentUser`, `IRebaseCatalog`, `ICatalogSource`, `ISyncLock`, `ICatalogSyncTargets`, `IMarkdownSanitizer`, `IProfileStore`, `IJobMatchStore`, `IJobListStore`, `IJobDetailStore`, `IJobInterestStore`, `IInterestOutbox`, `IInterestPublisher`, `IRebaseInterests`, `IPipelineStore`, …), the `CatalogSynchronizer`, `JobMatcher`, `JobReader` and `InterestDispatcher` use cases, the `PipelineBoard` read model, `SyncSchedule` and `InterestDeliveryPolicy` | more use cases, DTOs, FluentValidation validators |
-| `Vaga.Lumi.Infrastructure` | `AppDbContext` with `UserId` scoping, eleven migrations, the masking log set-up, the Rebase clients with Polly and the shared call budget, the catalogue, profile, match, job list, job detail, job interest, pipeline and outbox stores, the scheduled sync and the hidden-job delivery pass with their advisory locks, the recalculation that follows a round, the advert sanitiser | `IFileStorage`, `IChatClient` adapters |
-| `Vaga.Lumi.Api` | GitHub OAuth with a server-side session, antiforgery, `/me/credentials/rebase`, `/me/profile`, `/jobs`, `/jobs/{slug}`, the four decision routes, `/jobs/{slug}/stage`, `/jobs/{slug}/events`, `/pipeline`, health probes, `ProblemDetails`, forwarded headers, OpenAPI | the tailored resume, rate limiting |
+| `Vaga.Lumi.Domain` | `User`, `UserSession`, `ProviderCredential`, `ProviderToken`, `AuditLog`, `Job`, `SyncRun`, `CatalogJob`, `Profile`, `ProfileSkill`, `SkillKey`, `SkillVocabulary`, `IUserOwned`, `JobScorer`, `MatchScore`, `JobMatch`, `JobInterest`, `JobInterestEvent`, `PipelineStage`, `PipelineOutcome`, `ResumeVersion`, `ResumeDocument`, `YearMonth` | the tailored résumé |
+| `Vaga.Lumi.Application` | the ports (`ICurrentUser`, `IRebaseCatalog`, `ICatalogSource`, `ISyncLock`, `ICatalogSyncTargets`, `IMarkdownSanitizer`, `IProfileStore`, `IJobMatchStore`, `IJobListStore`, `IJobDetailStore`, `IJobInterestStore`, `IInterestOutbox`, `IInterestPublisher`, `IRebaseInterests`, `IPipelineStore`, `IResumeStore`, …), the `CatalogSynchronizer`, `JobMatcher`, `JobReader` and `InterestDispatcher` use cases, the `PipelineBoard` read model, `SyncSchedule` and `InterestDeliveryPolicy` | more use cases, DTOs, FluentValidation validators |
+| `Vaga.Lumi.Infrastructure` | `AppDbContext` with `UserId` scoping, thirteen migrations, the masking log set-up, the Rebase clients with Polly and the shared call budget, the catalogue, profile, match, job list, job detail, job interest, pipeline, résumé and outbox stores, the scheduled sync and the hidden-job delivery pass with their advisory locks, the recalculation that follows a round, the advert sanitiser | `IFileStorage`, `IChatClient` adapters |
+| `Vaga.Lumi.Api` | GitHub OAuth with a server-side session, antiforgery, `/me/credentials/rebase`, `/me/profile`, `/me/resume`, `/jobs`, `/jobs/{slug}`, the four decision routes, `/jobs/{slug}/stage`, `/jobs/{slug}/events`, `/pipeline`, health probes, `ProblemDetails`, forwarded headers, OpenAPI | the tailored résumé, rate limiting |
 | `Vaga.Lumi.Worker` | host that composes the infrastructure, the twice-daily catalogue sync with the recalculation after it, and the poll that forwards hidden jobs to the provider | PDF generation |
-| `tests/…UnitTests` | domain entities, `ProviderToken`, the catalogue query and result types, the sync schedule, the skill vocabulary, the profile, the match score and the recalculation, `JobInterest` with its stage, history and delivery state, `JobReader`, the delivery backoff and dispatcher | the tailored resume |
+| `tests/…UnitTests` | domain entities, `ProviderToken`, the catalogue query and result types, the sync schedule, the skill vocabulary, the profile, the match score and the recalculation, `JobInterest` with its stage, history and delivery state, `JobReader`, the delivery backoff and dispatcher, the résumé document and its versions | the tailored résumé |
 | `tests/…IntegrationTests` | health probes, auth, user scoping and BOLA against PostgreSQL via Testcontainers, the Rebase clients and whole sync rounds against WireMock | grows with the endpoints |
 | `tests/…ArchitectureTests` | 6 layer rules | grows with the layers |
-| `web/` | App Router shell, server-side health call, CSP nonce, the settings and profile screens, the job list with its filters, the job page with the sanitised advert and its process history, the save/stage/hide controls, and the pipeline board | drag and drop, shadcn/ui |
+| `web/` | App Router shell, server-side health call, CSP nonce, the settings and profile screens, the job list with its filters, the job page with the sanitised advert and its process history, the save/stage/hide controls, the pipeline board, and the résumé editor with its version list | drag and drop, shadcn/ui |
 
 ## Runtime topology
 
@@ -312,8 +312,7 @@ the marker, a destructuring policy refuses whole objects of sensitive types, and
 
 Nothing below exists in the repository today:
 
-- the structured base resume, and the tailored one generated per job
-- resume generation and QuestPDF, so nothing yet calls an `IChatClient`
+- the tailored résumé generated per job, and QuestPDF, so nothing yet calls an `IChatClient`
 - the per-user LLM rate limit and cost cap that has to land with it
 - delivery of the pipeline *history*: the stage and the hiding go to the provider, the notes do not
 
@@ -772,6 +771,53 @@ the closed one is a log — and is capped at 500 cards with the total counted be
 board that was cut says so.
 
 Reasons and alternatives are in [adr/0022](adr/0022-the-pipeline-and-its-history.md).
+
+## The base résumé, in versions
+
+The base résumé is the one document here a person types from scratch rather than syncs, and the
+thing the tailored résumé will generate from.
+
+| Piece | Where | What it decides |
+| --- | --- | --- |
+| The document | `ResumeDocument`, `ResumeHeader`, `ResumeExperience`, `ResumeBullet`, `ResumeEducation`, `ResumeSkill` | the sections, their bounds, and value equality |
+| A month | `YearMonth` | month precision, `yyyy-MM`, no day and no offset |
+| A version | `ResumeVersion` | the number, the owner, and the frozen document |
+| The column | `ResumeVersionConfiguration` | one `jsonb` document, unique on `(UserId, Version)` |
+| The writes and reads | `IResumeStore` / `ResumeStore` | the current version, one version, a page of them, and the append |
+| The routes | `GET /me/resume`, `GET /me/resume/versions`, `GET /me/resume/versions/{version}`, `PUT /me/resume` | read, list, read one, save |
+| The screen | `web/src/app/curriculo`, `_components/resume-form.tsx`, `lib/resume.ts` | the editor and the version list |
+
+A row **is** a version. Saving an edit inserts a new one; the current résumé is the highest number,
+counted per user because it is shown. There is no `IsCurrent` column — a flag beside a number is a
+second thing that can disagree with the first — and `(UserId, Version)` is unique, so two saves
+racing for the same number end in a refusal rather than in two rows both claiming to be version 3.
+A version is never updated, which is what lets a stored PDF name the base version it came from.
+
+Saving a document identical to the current version writes nothing and returns that version. The
+route answers 200 either way with the version in the body, so a re-sent save is neither an error nor
+a second row. That makes `ResumeDocument` equality load-bearing: it compares by value all the way
+down, and the lists compare in order, because moving a job to the top is an edit somebody made on
+purpose.
+
+The whole document is one `jsonb` column rather than five child tables. A résumé is read whole, a
+version is frozen, and nothing queries inside one. Months are stored as `"2024-03"` and skill keys
+as `"csharp"`, not as wrapper objects, and a test asserts what landed in the column rather than only
+what round-tripped.
+
+A bullet carries canonical `SkillKey` tags. That is what will let the no-LLM mode pick lines by
+matching them against a job's skills, and what will keep the prompt down to the relevant lines
+rather than a whole career. An untagged bullet is a line always worth printing, not a broken one.
+
+The printed skills are a snapshot and not the profile's: deriving them would make a version read
+next year print whatever the profile says then, and a PDF generated from it would no longer match
+its own document.
+
+`GET /me/resume` answers 404 before the first save, unlike the profile's empty object: a résumé with
+no name is not a shape this model can hold, and the screen has to tell "nothing saved yet" from
+"could not read it" — an empty form saved over a résumé that merely failed to load is how an evening
+of typing disappears.
+
+Reasons and alternatives are in [adr/0024](adr/0024-the-base-resume-in-versions.md).
 
 ## The audit trail
 

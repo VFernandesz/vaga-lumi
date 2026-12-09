@@ -74,7 +74,7 @@ the features listed above are not. [`docs/PLAN.md`](docs/PLAN.md) tracks the six
 | --- | --- |
 | A board by stage, with stage history and notes | done |
 | Carrying the stage to Rebase, through the same outbox | done |
-| A structured, versioned base resume | to do |
+| A structured, versioned base resume | done |
 | A tailored resume per job, schema-validated, as a PDF | to do |
 | Rate limit and cost ceiling on generation | to do |
 
@@ -104,7 +104,16 @@ them. Closing a process hides the job on Rebase, which is their rule and not our
 you did not hide it here, the same pass unhides it again: hiding is your decision to make. The
 history is still local only: a note is an event rather than a state, and delivering events needs a
 queue of a different shape. Taking a job off the board does **not** delete its history here,
-whatever happens there. That and the tailored resume are what is still missing.
+whatever happens there. That is what is still missing there.
+
+The base resume exists now, structured and versioned: header, summary, experience, education and
+skills. Each experience's lines are tagged with the skills they are evidence of, and that is what
+will let the tailored resume pick which lines to keep — with no LLM at all, if you want. Every edit
+becomes a new version and a version never changes: saving without editing anything creates no
+version, yesterday's version is still there to read, and later on it is what will say where each
+PDF came from. Dates are a month and a year, with no day, because that is how resumes are written —
+a blank end means you are still there. The tailored resume per job, as a PDF, is what is left to
+close the phase.
 
 ## How it is built
 
