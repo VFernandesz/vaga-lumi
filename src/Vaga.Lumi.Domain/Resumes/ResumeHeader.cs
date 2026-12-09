@@ -61,6 +61,9 @@ public sealed record ResumeHeader
 
     public string? Phone { get; init; }
 
+    /// <summary>
+    /// Reads the header. Only the name is required.
+    /// </summary>
     /// <exception cref="ArgumentException">
     /// When the name is missing, or any field is over its bound.
     /// </exception>

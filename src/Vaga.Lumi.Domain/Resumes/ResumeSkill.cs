@@ -48,6 +48,9 @@ public sealed class ResumeSkill : IEquatable<ResumeSkill>
     /// </summary>
     public string DisplayName { get; private set; }
 
+    /// <summary>
+    /// Reads a skill as somebody spelled it, keeping the curated spelling where there is one.
+    /// </summary>
     /// <exception cref="ArgumentException">When the name is unusable. See <see cref="SkillKey.From"/>.</exception>
     public static ResumeSkill Create(string name)
     {

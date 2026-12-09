@@ -172,7 +172,7 @@ internal sealed class SaveResumeRequestValidator : AbstractValidator<SaveResumeR
     private static bool EndsAfterItStarts(string? start, string? end) =>
         !YearMonth.TryParse(start, out var from)
         || !YearMonth.TryParse(end, out var to)
-        || to.Value >= from.Value;
+        || to >= from;
 
     private static string DescribeTheRepeat(
         SaveResumeRequest request,

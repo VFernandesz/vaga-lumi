@@ -92,19 +92,9 @@ public sealed class ResumeBullet : IEquatable<ResumeBullet>
                 nameof(skills));
         }
 
-        var kept = new List<SkillKey>(tags.Count);
-
-        foreach (var tag in tags)
-        {
-            var key = SkillKey.From(tag);
-
-            if (!kept.Contains(key))
-            {
-                kept.Add(key);
-            }
-        }
-
-        return new ResumeBullet(trimmed, kept);
+        // Distinct keeps the first of each key and the order they were given in, which is the
+        // order somebody chose. SkillKey is a record, so this compares keys and not references.
+        return new ResumeBullet(trimmed, [.. tags.Select(SkillKey.From).Distinct()]);
     }
 
     public bool Equals(ResumeBullet? other) =>

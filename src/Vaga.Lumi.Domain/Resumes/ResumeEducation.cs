@@ -44,6 +44,9 @@ public sealed class ResumeEducation : IEquatable<ResumeEducation>
     /// </remarks>
     public YearMonth? End { get; private set; }
 
+    /// <summary>
+    /// Reads one course.
+    /// </summary>
     /// <exception cref="ArgumentException">
     /// When a field is blank or too long, or the end is before the start.
     /// </exception>
