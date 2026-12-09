@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
 namespace Vaga.Lumi.Domain.Resumes;
@@ -86,10 +85,16 @@ public readonly record struct YearMonth : IComparable<YearMonth>
     /// <c>2024-3</c> or <c>03/2024</c> would mean the stored form depends on how somebody typed it,
     /// and two spellings of one month would stop comparing equal.
     /// </remarks>
+    /// <remarks>
+    /// The out parameter is a plain <see cref="YearMonth"/> rather than a nullable one, and means
+    /// nothing unless the method returned <see langword="true"/> — the convention every
+    /// <c>TryParse</c> follows. A nullable out on a value type would make every caller write
+    /// <c>.Value</c> to get at a month the branch has already proved is there.
+    /// </remarks>
     /// <returns><see langword="true"/> when the text is a month this type can hold.</returns>
-    public static bool TryParse(string? text, [NotNullWhen(true)] out YearMonth? value)
+    public static bool TryParse(string? text, out YearMonth value)
     {
-        value = null;
+        value = default;
 
         if (text is null || text.Length != 7 || text[4] != '-')
         {
@@ -126,7 +131,7 @@ public readonly record struct YearMonth : IComparable<YearMonth>
     /// <exception cref="ArgumentException">When the text is not a month in that form.</exception>
     public static YearMonth Parse(string text) =>
         TryParse(text, out var value)
-            ? value.Value
+            ? value
             : throw new ArgumentException($"'{text}' is not a month in yyyy-MM form.", nameof(text));
 
     public int CompareTo(YearMonth other) => ((Year * 12) + Month).CompareTo((other.Year * 12) + other.Month);
