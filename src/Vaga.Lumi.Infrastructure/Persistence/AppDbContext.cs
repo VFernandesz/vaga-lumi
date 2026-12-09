@@ -8,6 +8,7 @@ using Vaga.Lumi.Domain.Credentials;
 using Vaga.Lumi.Domain.Interests;
 using Vaga.Lumi.Domain.Matching;
 using Vaga.Lumi.Domain.Profiles;
+using Vaga.Lumi.Domain.Resumes;
 using Vaga.Lumi.Domain.Users;
 
 namespace Vaga.Lumi.Infrastructure.Persistence;
@@ -99,6 +100,15 @@ public sealed class AppDbContext : DbContext
     /// "every interview I have had" — inside one person's rows.
     /// </remarks>
     public DbSet<JobInterestEvent> JobInterestEvents => Set<JobInterestEvent>();
+
+    /// <summary>
+    /// The versions of each person's base résumé. Personal, so the owner filter applies.
+    /// </summary>
+    /// <remarks>
+    /// Versions, plural, and never updated: a save appends a row. The current résumé is the highest
+    /// <see cref="ResumeVersion.Version"/> a user has, which is why there is no flag saying so.
+    /// </remarks>
+    public DbSet<ResumeVersion> ResumeVersions => Set<ResumeVersion>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

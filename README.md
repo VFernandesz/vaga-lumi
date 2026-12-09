@@ -74,7 +74,7 @@ funcionalidades acima, não. O [`docs/PLAN.md`](docs/PLAN.md) acompanha as seis 
 | --- | --- |
 | Quadro por etapa, com histórico de mudanças e notas | pronto |
 | Levar a etapa para a Rebase, pelo mesmo *outbox* | pronto |
-| Currículo base estruturado e versionado | a fazer |
+| Currículo base estruturado e versionado | pronto |
 | Currículo adaptado por vaga, validado por esquema, em PDF | a fazer |
 | *Rate limit* e teto de custo na geração | a fazer |
 
@@ -100,7 +100,16 @@ worker dormia vira uma chamada com a última delas. Encerrar um processo oculta 
 que é regra deles e não escolha nossa — então, se você não ocultou aqui, a mesma passada desoculta
 de volta: quem decide ocultar é você. O histórico ainda é só daqui: uma nota é um evento, não um
 estado, e entregar evento pede uma fila com outra forma. Tirar uma vaga da lista **não** apaga o
-histórico daqui, aconteça o que acontecer lá. Falta isso e o currículo adaptado.
+histórico daqui, aconteça o que acontecer lá. Falta isso.
+
+O currículo base já existe, estruturado e versionado: cabeçalho, resumo, experiência, formação e
+skills. As linhas de cada experiência são marcadas com as skills que elas comprovam, e é isso que
+vai permitir escolher quais linhas entram no currículo de cada vaga — inclusive sem nenhum LLM.
+Cada alteração vira uma versão nova e uma versão nunca muda: salvar sem editar nada não cria versão
+nenhuma, a versão de ontem continua lá para ser lida, e mais à frente é ela que vai dizer de onde
+saiu cada PDF. As datas são mês e ano, sem dia, porque é assim que se escreve currículo — fim em
+branco quer dizer que você ainda está lá. O currículo adaptado por vaga, em PDF, é o que falta para
+fechar a fase.
 
 ## Como é construído
 

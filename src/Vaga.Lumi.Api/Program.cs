@@ -11,6 +11,7 @@ using Vaga.Lumi.Api.Credentials;
 using Vaga.Lumi.Api.Jobs;
 using Vaga.Lumi.Api.Pipeline;
 using Vaga.Lumi.Api.Profiles;
+using Vaga.Lumi.Api.Resumes;
 using Vaga.Lumi.Application.Abstractions;
 using Vaga.Lumi.Infrastructure;
 using Vaga.Lumi.Infrastructure.Observability;
@@ -44,6 +45,8 @@ builder.Services.AddScoped<IValidator<SaveProfileRequest>, SaveProfileRequestVal
 builder.Services.AddScoped<IValidator<JobListRequest>, JobListRequestValidator>();
 builder.Services.AddScoped<IValidator<MoveStageRequest>, MoveStageRequestValidator>();
 builder.Services.AddScoped<IValidator<AddEventRequest>, AddEventRequestValidator>();
+builder.Services.AddScoped<IValidator<SaveResumeRequest>, SaveResumeRequestValidator>();
+builder.Services.AddScoped<IValidator<ResumeHistoryRequest>, ResumeHistoryRequestValidator>();
 
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddVagaLumiAuthentication(builder.Configuration);
@@ -156,5 +159,6 @@ app.MapCredentialEndpoints();
 app.MapProfileEndpoints();
 app.MapJobEndpoints();
 app.MapPipelineEndpoints();
+app.MapResumeEndpoints();
 
 app.Run();
