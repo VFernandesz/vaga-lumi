@@ -309,9 +309,13 @@ public sealed class InterestDispatcherTests
 
         var report = await DispatchAsync(outbox, publisher);
 
-        Assert.Equal(
-            ("dotnet-dev", (PipelineStage?)PipelineStage.Applied, (PipelineOutcome?)null),
-            Assert.Single(publisher.StagesSent));
+        // Field by field rather than as a tuple. Comparing tuples here needed a cast on every
+        // element to pin the nullable types, which is noise around the one thing being asserted.
+        var sent = Assert.Single(publisher.StagesSent);
+
+        Assert.Equal("dotnet-dev", sent.Slug);
+        Assert.Equal(PipelineStage.Applied, sent.Stage);
+        Assert.Null(sent.Outcome);
         Assert.Empty(publisher.Sent);
         Assert.Equal(1, report.Delivered);
         Assert.Equal(PipelineStage.Applied, outbox.Rows[0].Interest.StageDelivered);
