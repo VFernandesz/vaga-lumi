@@ -67,7 +67,7 @@ the features listed above are not. [`docs/PLAN.md`](docs/PLAN.md) tracks the six
 | Job list ordered by score, with filters in the URL | done |
 | Job page with the sanitised advert and the score's reason | done |
 | Following and hiding a job, recorded per user | done |
-| An outbox that carries that decision to Rebase | to do |
+| An outbox that carries the hiding to Rebase, with retry and backoff | done |
 
 Phases 0, 1 and 2 are complete: you can sign in, store the token, and the job catalogue keeps
 itself current twice a day, scoped per user. Phase 3 is under way — the profile with weighted
@@ -78,8 +78,12 @@ the filters in the URL, so a search can be bookmarked or shared, and each job's 
 advert with the score's arithmetic beside it: skill coverage, the seniority adjustment, the contract
 adjustment. You can follow a job and hide the ones you are done with: hiding takes a job out of the
 list, not out of the catalogue — its URL keeps working, and that page is where it comes back — and
-the decision is yours, invisible to every other account on the instance. What is still missing is
-carrying that decision to Rebase, the pipeline and the tailored resume.
+the decision is yours, invisible to every other account on the instance. Hiding now reaches the
+Rebase panel too: a queue in the database carries it in the background, within about half a
+minute, with retry and a growing backoff — and when it cannot, the screen says so instead of
+pretending it worked. Following deliberately stays here: on Rebase, taking a job out of "Minhas
+vagas" deletes the process history along with it, so that call waits for phase 4's pipeline, which
+is what knows the stage. What is still missing is the pipeline and the tailored resume.
 
 ## How it is built
 

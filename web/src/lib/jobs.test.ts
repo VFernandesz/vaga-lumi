@@ -13,6 +13,16 @@ import {
   type JobFilters,
 } from "@/lib/jobs";
 
+/** A job nobody has decided anything about, as the API sends it. */
+const NOTHING_DECIDED = {
+  tracked: false,
+  trackedAt: null,
+  hidden: false,
+  hiddenAt: null,
+  sync: "Settled",
+  syncFailure: null,
+};
+
 const BASE = "http://api.test:8080";
 const COOKIE = "vagalumi.session=abc";
 
@@ -31,7 +41,7 @@ const ROW = {
     matched: ["C#", "PostgreSQL"],
     missing: ["Kubernetes"],
   },
-  interest: { tracked: false, trackedAt: null, hidden: false, hiddenAt: null },
+  interest: NOTHING_DECIDED,
 };
 
 const PAGE = { items: [ROW], total: 1, page: 1, pageSize: 20 };
@@ -261,6 +271,8 @@ describe("readPage, on a decision", () => {
             trackedAt: "2026-12-08T12:00:00+00:00",
             hidden: false,
             hiddenAt: null,
+            sync: "Settled",
+            syncFailure: null,
           },
         },
       ],
@@ -274,6 +286,8 @@ describe("readPage, on a decision", () => {
       trackedAt: "2026-12-08T12:00:00+00:00",
       hidden: false,
       hiddenAt: null,
+      sync: "Settled",
+      syncFailure: null,
     });
   });
 
@@ -314,7 +328,7 @@ describe("readPage", () => {
             status: "Open",
             publishedAt: null,
             match: null,
-            interest: { tracked: false, trackedAt: null, hidden: false, hiddenAt: null },
+            interest: NOTHING_DECIDED,
           },
         ],
         total: 1,

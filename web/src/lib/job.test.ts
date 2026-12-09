@@ -2,6 +2,16 @@ import { describe, expect, it, vi } from "vitest";
 
 import { fetchJob, readJob, safeUrl } from "@/lib/job";
 
+/** A job nobody has decided anything about, as the API sends it. */
+const NOTHING_DECIDED = {
+  tracked: false,
+  trackedAt: null,
+  hidden: false,
+  hiddenAt: null,
+  sync: "Settled",
+  syncFailure: null,
+};
+
 const BASE = "http://api.test:8080";
 const COOKIE = "vagalumi.session=abc";
 
@@ -38,7 +48,7 @@ const STORED = {
     matched: [{ name: ".NET", importance: "Core" }],
     missing: [{ name: "Kubernetes", importance: "Bonus" }],
   },
-  interest: { tracked: false, trackedAt: null, hidden: false, hiddenAt: null },
+  interest: NOTHING_DECIDED,
 };
 
 function respondWith(body: unknown, init: ResponseInit = { status: 200 }) {
@@ -96,7 +106,14 @@ describe("readJob", () => {
   it("reads the reader's own decision", () => {
     const job = readJob({
       ...STORED,
-      interest: { tracked: false, trackedAt: null, hidden: true, hiddenAt: "x" },
+      interest: {
+        tracked: false,
+        trackedAt: null,
+        hidden: true,
+        hiddenAt: "x",
+        sync: "Failed",
+        syncFailure: "JobUnknown",
+      },
     });
 
     expect(job?.interest).toEqual({
@@ -104,6 +121,8 @@ describe("readJob", () => {
       trackedAt: null,
       hidden: true,
       hiddenAt: "x",
+      sync: "Failed",
+      syncFailure: "JobUnknown",
     });
   });
 
@@ -133,7 +152,7 @@ describe("readJob", () => {
       applyUrl: null,
       descriptionMarkdown: null,
       match: null,
-      interest: { tracked: false, trackedAt: null, hidden: false, hiddenAt: null },
+      interest: NOTHING_DECIDED,
     });
   });
 

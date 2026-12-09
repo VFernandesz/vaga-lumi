@@ -66,11 +66,11 @@ closes a project cycle. The tests cover what MSBuild cannot see, such as `Api �
 | Project | Today | Planned |
 | --- | --- | --- |
 | `Vaga.Lumi.Domain` | `User`, `UserSession`, `ProviderCredential`, `ProviderToken`, `AuditLog`, `Job`, `SyncRun`, `CatalogJob`, `Profile`, `ProfileSkill`, `SkillKey`, `SkillVocabulary`, `IUserOwned`, `JobScorer`, `MatchScore`, `JobMatch`, `JobInterest` | `Application`, pipeline rules |
-| `Vaga.Lumi.Application` | the ports (`ICurrentUser`, `IRebaseCatalog`, `ICatalogSource`, `ISyncLock`, `ICatalogSyncTargets`, `IMarkdownSanitizer`, `IProfileStore`, `IJobMatchStore`, `IJobListStore`, `IJobDetailStore`, `IJobInterestStore`, …), the `CatalogSynchronizer`, `JobMatcher` and `JobReader` use cases and `SyncSchedule` | more use cases, DTOs, FluentValidation validators |
-| `Vaga.Lumi.Infrastructure` | `AppDbContext` with `UserId` scoping, nine migrations, the masking log set-up, the Rebase clients with Polly and the shared call budget, the catalogue, profile, match, job list, job detail and job interest stores, the scheduled sync with its advisory lock and the recalculation that follows it, the advert sanitiser | `IFileStorage`, `IChatClient` adapters |
+| `Vaga.Lumi.Application` | the ports (`ICurrentUser`, `IRebaseCatalog`, `ICatalogSource`, `ISyncLock`, `ICatalogSyncTargets`, `IMarkdownSanitizer`, `IProfileStore`, `IJobMatchStore`, `IJobListStore`, `IJobDetailStore`, `IJobInterestStore`, `IInterestOutbox`, `IInterestPublisher`, `IRebaseInterests`, …), the `CatalogSynchronizer`, `JobMatcher`, `JobReader` and `InterestDispatcher` use cases, `SyncSchedule` and `InterestDeliveryPolicy` | more use cases, DTOs, FluentValidation validators |
+| `Vaga.Lumi.Infrastructure` | `AppDbContext` with `UserId` scoping, ten migrations, the masking log set-up, the Rebase clients with Polly and the shared call budget, the catalogue, profile, match, job list, job detail, job interest and outbox stores, the scheduled sync and the hidden-job delivery pass with their advisory locks, the recalculation that follows a round, the advert sanitiser | `IFileStorage`, `IChatClient` adapters |
 | `Vaga.Lumi.Api` | GitHub OAuth with a server-side session, antiforgery, `/me/credentials/rebase`, `/me/profile`, `/jobs`, `/jobs/{slug}` and the four decision routes, health probes, `ProblemDetails`, forwarded headers, OpenAPI | `/applications`, rate limiting |
-| `Vaga.Lumi.Worker` | host that composes the infrastructure, the twice-daily catalogue sync and the recalculation after it | PDF generation |
-| `tests/…UnitTests` | domain entities, `ProviderToken`, the catalogue query and result types, the sync schedule, the skill vocabulary, the profile, the match score and the recalculation, `JobInterest`, `JobReader` | pipeline rules |
+| `Vaga.Lumi.Worker` | host that composes the infrastructure, the twice-daily catalogue sync with the recalculation after it, and the poll that forwards hidden jobs to the provider | PDF generation |
+| `tests/…UnitTests` | domain entities, `ProviderToken`, the catalogue query and result types, the sync schedule, the skill vocabulary, the profile, the match score and the recalculation, `JobInterest` and its delivery state, `JobReader`, the delivery backoff and dispatcher | pipeline rules |
 | `tests/…IntegrationTests` | health probes, auth, user scoping and BOLA against PostgreSQL via Testcontainers, the Rebase clients and whole sync rounds against WireMock | grows with the endpoints |
 | `tests/…ArchitectureTests` | 6 layer rules | grows with the layers |
 | `web/` | App Router shell, server-side health call, CSP nonce, the settings and profile screens, the job list with its filters, the job page with the sanitised advert, and the follow/hide buttons | kanban, shadcn/ui |
@@ -644,8 +644,9 @@ the write-side ownership guard; `UserScopingModelTests` fails over an entity tha
 interface without the filter. Two booleans rather than one state: following is "come back to this",
 hiding is "stop showing me this", and a job can be both.
 
-The row survives being emptied — it is where the pipeline card and the outbox's delivery state will
-hang — but an undo never *creates* one, so clearing a flag nobody set writes nothing.
+The row survives being emptied — it is where the pipeline card hangs, and where the outbox's
+delivery state already does — but an undo never *creates* one, so clearing a flag nobody set writes
+nothing.
 
 Every route is idempotent and carries `AddEndpointFilter<AntiforgeryFilter>()`, registered by one
 helper rather than four times over, because four registrations are four places for that filter to be
@@ -659,9 +660,61 @@ because that is where unhiding is offered. The filter tests the flag, never the 
 row — reading "has a row" as hidden would make unhiding hide the job for good.
 
 `JobInterestState` is the one shape the cards, the page and all four routes use; a job with no row
-projects to two falses. Nothing is forwarded to the provider yet.
+projects to two falses.
 
 Reasons and alternatives are in [adr/0020](adr/0020-following-and-hiding-a-job.md).
+
+## The hidden-job outbox
+
+Hiding is forwarded to the provider; following is not. `PUT /eu/vagas/{slug}` puts a job into a
+pipeline *with a stage* and its `DELETE` takes the process history with it, so a local "deixar de
+seguir" sent there would destroy, in a real account, a record this application cannot yet display.
+The stage is phase 4's, and so is the call that writes it. The asymmetry is in the schema — there
+is a `HiddenDelivered` column and no `TrackedDelivered` — so following has nowhere to be queued
+even by accident.
+
+| Piece | Where | What it decides |
+| --- | --- | --- |
+| The queue | `JobInterest.HiddenDelivered`, `DeliveryDueAt`, `DeliveryAttempts`, `DeliveryFailure` | what is owed, when it is due, and what went wrong |
+| The reader | `IInterestOutbox` / `InterestOutboxStore` | the batch due now, joined to the slug |
+| The targets | `IInterestOutboxTargets` / `InterestOutboxTargets` | whose scope to open, ids only |
+| The use case | `InterestDispatcher` | what each answer costs the decision |
+| The call | `IRebaseInterests` / `RebaseInterestClient` | `PUT`/`DELETE /eu/ocultas/{slug}`, no body |
+| The credential | `IInterestPublisher` / `CurrentUserInterestPublisher` | the scope's own token, never a parameter |
+| The loop | `InterestDeliveryWorker` / `InterestDeliveryRunner` | poll, take the lock, one scope per account |
+
+It reconciles a state rather than replaying events: what goes out is the difference between
+`Hidden` and `HiddenDelivered`. So hiding and unhiding before the worker wakes up is one row that
+needs nothing sent, a retried delivery needs no deduplication — the provider's calls are
+idempotent and the thing being sent is a state — and a decision that moves while the call is in
+flight is recorded as what was *sent*, leaving the new decision queued behind it.
+
+`DeliveryDueAt` is the whole queue. Null means nothing is scheduled; a time means something is. The
+worker reads a partial index filtered to `IS NOT NULL`, so the scan is the size of the backlog
+rather than of every decision ever made. A row that still differs from the provider with nothing
+scheduled is one this instance has given up on, which is the one state a screen shows.
+
+Every half-minute, not twice a day: hiding a job is something a person does and then expects to
+have happened. The pass takes `SyncLockName.InterestDelivery` — its own advisory lock, so a
+catalogue round and a delivery never hold each other up — lists the accounts with something due,
+and opens a scope per account so each decision goes out under its own token.
+
+What a failure costs the decision is the substance. 404 and 4xx are given up on immediately, since
+repeating them cannot work; 5xx and timeouts are counted against an attempt budget and retried
+with a doubling backoff; a 429, a rejected token, an account without access and a missing
+credential are deferred *without* being counted, because a busy minute or a token somebody will
+replace in an hour must not exhaust the budget of decisions that are perfectly good. Those three
+also defer the rest of the batch, since nothing can be delivered for that account right now.
+
+The HTTP client has a circuit breaker and no retry: the outbox is the retry, and a hidden one
+would spend three calls inside what the row records as one attempt.
+
+`JobInterestResponse` carries `sync` and `syncFailure`, and the web parser refuses a response
+without them. Only `Failed` is drawn — a pending delivery resolves itself inside the poll interval
+— and no retry is offered with it, because none of the reasons a delivery is abandoned is fixed by
+pressing a button again.
+
+Reasons and alternatives are in [adr/0021](adr/0021-the-hidden-job-outbox.md).
 
 ## The audit trail
 

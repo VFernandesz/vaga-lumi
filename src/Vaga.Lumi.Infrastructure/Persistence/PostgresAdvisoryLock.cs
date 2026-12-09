@@ -6,7 +6,7 @@ using Vaga.Lumi.Application.Abstractions;
 namespace Vaga.Lumi.Infrastructure.Persistence;
 
 /// <summary>
-/// The sync lock, as a PostgreSQL session-level advisory lock.
+/// The named locks, as PostgreSQL session-level advisory locks.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -25,11 +25,21 @@ namespace Vaga.Lumi.Infrastructure.Persistence;
 internal sealed partial class PostgresAdvisoryLock : ISyncLock
 {
     /// <summary>
-    /// The lock's identity. Advisory locks share one namespace per database, so the number has to
-    /// be distinctive rather than small: the bytes spell <c>VALUMI</c> followed by the lock's own
-    /// number, which leaves room for a second lock later without a collision.
+    /// A lock's identity. Advisory locks share one namespace per database, so the number has to be
+    /// distinctive rather than small: the bytes spell <c>VALUMI</c> followed by the lock's own
+    /// number, which is what leaves room for more than one of them without a collision.
     /// </summary>
-    private const long CatalogSyncKey = 0x5641_4C55_4D49_0001;
+    /// <remarks>
+    /// Derived from the enum's value, so adding a lock is adding a member. The mapping is checked
+    /// rather than assumed: an unknown member would otherwise produce a key of its own and two
+    /// callers would silently hold what they both believe is the same lock.
+    /// </remarks>
+    private static long KeyOf(SyncLockName name) => name switch
+    {
+        SyncLockName.Catalog => 0x5641_4C55_4D49_0001,
+        SyncLockName.InterestDelivery => 0x5641_4C55_4D49_0002,
+        _ => throw new ArgumentOutOfRangeException(nameof(name), name, "Unknown lock."),
+    };
 
     private readonly string _connectionString;
     private readonly ILogger<PostgresAdvisoryLock> _logger;
@@ -43,15 +53,18 @@ internal sealed partial class PostgresAdvisoryLock : ISyncLock
         _logger = logger;
     }
 
-    public async Task<IAsyncDisposable?> TryAcquireAsync(CancellationToken cancellationToken)
+    public async Task<IAsyncDisposable?> TryAcquireAsync(
+        SyncLockName name,
+        CancellationToken cancellationToken)
     {
+        var key = KeyOf(name);
         var connection = new NpgsqlConnection(_connectionString);
 
         try
         {
             await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
 
-            await using var command = Command(connection, "SELECT pg_try_advisory_lock($1)");
+            await using var command = Command(connection, "SELECT pg_try_advisory_lock($1)", key);
             var acquired = await command
                 .ExecuteScalarAsync(cancellationToken)
                 .ConfigureAwait(false) as bool?;
@@ -63,7 +76,7 @@ internal sealed partial class PostgresAdvisoryLock : ISyncLock
                 return null;
             }
 
-            return new Handle(connection, _logger);
+            return new Handle(connection, key, _logger);
         }
         catch
         {
@@ -74,14 +87,14 @@ internal sealed partial class PostgresAdvisoryLock : ISyncLock
         }
     }
 
-    private static NpgsqlCommand Command(NpgsqlConnection connection, string sql)
+    private static NpgsqlCommand Command(NpgsqlConnection connection, string sql, long key)
     {
         var command = new NpgsqlCommand(sql, connection);
 
         command.Parameters.Add(new NpgsqlParameter
         {
             NpgsqlDbType = NpgsqlDbType.Bigint,
-            Value = CatalogSyncKey,
+            Value = key,
         });
 
         return command;
@@ -90,11 +103,13 @@ internal sealed partial class PostgresAdvisoryLock : ISyncLock
     private sealed partial class Handle : IAsyncDisposable
     {
         private readonly NpgsqlConnection _connection;
+        private readonly long _key;
         private readonly ILogger<PostgresAdvisoryLock> _logger;
 
-        public Handle(NpgsqlConnection connection, ILogger<PostgresAdvisoryLock> logger)
+        public Handle(NpgsqlConnection connection, long key, ILogger<PostgresAdvisoryLock> logger)
         {
             _connection = connection;
+            _key = key;
             _logger = logger;
         }
 
@@ -119,7 +134,10 @@ internal sealed partial class PostgresAdvisoryLock : ISyncLock
             try
             {
                 // CancellationToken.None: the round being cancelled is the usual reason to get here.
-                await using var command = Command(_connection, "SELECT pg_advisory_unlock($1)");
+                await using var command = Command(
+                    _connection,
+                    "SELECT pg_advisory_unlock($1)",
+                    _key);
                 await command.ExecuteScalarAsync(CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is NpgsqlException or InvalidOperationException)

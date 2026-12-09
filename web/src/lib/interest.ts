@@ -12,12 +12,30 @@
 
 import { CSRF_HEADER, fetchAntiforgeryToken } from "@/lib/antiforgery";
 
+/**
+ * Whether the provider has been told about the hiding.
+ *
+ * Only hiding is forwarded: the provider's "Minhas vagas" carries a pipeline
+ * stage and removing a job from it takes the process history along, so
+ * following stays here until the pipeline exists to own it.
+ *
+ * `Failed` is the one a screen has to show. A job hidden here and still showing
+ * in the Rebase panel is a difference the reader will notice, and a button that
+ * said nothing about it would have lied.
+ */
+export type InterestSync = "Settled" | "Pending" | "Failed";
+
+const SYNC_STATES: readonly InterestSync[] = ["Settled", "Pending", "Failed"];
+
 /** What this reader has decided about a job. The same shape the API sends. */
 export type JobInterest = {
   tracked: boolean;
   trackedAt: string | null;
   hidden: boolean;
   hiddenAt: string | null;
+  sync: InterestSync;
+  /** Why the last attempt to tell the provider failed, or `null`. */
+  syncFailure: string | null;
 };
 
 /** A job nobody has decided anything about, which is also an undone decision. */
@@ -26,6 +44,8 @@ export const NO_INTEREST: JobInterest = {
   trackedAt: null,
   hidden: false,
   hiddenAt: null,
+  sync: "Settled",
+  syncFailure: null,
 };
 
 /**
@@ -95,12 +115,26 @@ export function readInterest(value: unknown): JobInterest | "unreadable" {
     return "unreadable";
   }
 
+  // As strict as the two booleans above, and for the same reason: a missing
+  // `sync` defaulted to `"Settled"` would be the screen claiming a delivery
+  // that may never have happened, which is the one thing this field exists to
+  // stop it doing.
+  if (!isSync(row.sync)) {
+    return "unreadable";
+  }
+
   return {
     tracked: row.tracked,
     trackedAt: text(row.trackedAt),
     hidden: row.hidden,
     hiddenAt: text(row.hiddenAt),
+    sync: row.sync,
+    syncFailure: text(row.syncFailure),
   };
+}
+
+function isSync(value: unknown): value is InterestSync {
+  return SYNC_STATES.includes(value as InterestSync);
 }
 
 /**

@@ -3,26 +3,72 @@ using Vaga.Lumi.Domain.Interests;
 namespace Vaga.Lumi.Application.Interests;
 
 /// <summary>
+/// Whether the provider has been told what this reader decided.
+/// </summary>
+/// <remarks>
+/// Only hiding is ever forwarded, so this is only ever about hiding — following is kept here and
+/// nowhere else, for the reason <see cref="JobInterest.HiddenDelivered"/> gives.
+/// </remarks>
+public enum JobInterestSync
+{
+    /// <summary>The provider holds what this reader decided, or there was nothing to tell it.</summary>
+    Settled = 1,
+
+    /// <summary>On its way: queued, or waiting out a failure before being tried again.</summary>
+    Pending = 2,
+
+    /// <summary>
+    /// Not delivered, and not going to be without somebody doing something. The one state a
+    /// screen has to show: a hide button that quietly failed to reach the provider is a lie, and
+    /// the provider is where the user's other devices and the Rebase panel read the same list.
+    /// </summary>
+    Failed = 3,
+}
+
+/// <summary>
 /// What this reader has decided about one job, as a screen shows it.
 /// </summary>
 /// <remarks>
+/// <para>
 /// A read model over <see cref="JobInterest"/>, like every other DTO here (security rule 4). It
 /// carries the timestamps because the screens use them — "seguindo desde 2 de dezembro" is worth
 /// more than a filled-in star — and nothing else from the row: its id is an implementation detail
 /// and its owner is the caller.
+/// </para>
+/// <para>
+/// The delivery is two plain booleans rather than the <see cref="Sync"/> enum they produce. The
+/// job list builds this inside a query the database runs, where a comparison between two columns
+/// translates and a C# <c>switch</c> does not; deriving the enum on the way out keeps the shape
+/// the same for the list, the job page and the four action routes, which is the whole point of
+/// there being one of it.
+/// </para>
 /// </remarks>
 /// <param name="Slug">The job the decision is about, as the caller named it.</param>
 /// <param name="Tracked">Whether the reader is following it.</param>
 /// <param name="TrackedAt">When following started, or <see langword="null"/>.</param>
 /// <param name="Hidden">Whether it is hidden from their list.</param>
 /// <param name="HiddenAt">When it was hidden, or <see langword="null"/>.</param>
+/// <param name="DeliveryPending">Whether the provider still has to be told about the hiding.</param>
+/// <param name="DeliveryGaveUp">Whether this instance has stopped trying to tell it.</param>
+/// <param name="DeliveryFailure">Why the last attempt failed, or <see langword="null"/>.</param>
 public sealed record JobInterestState(
     string Slug,
     bool Tracked,
     DateTimeOffset? TrackedAt,
     bool Hidden,
-    DateTimeOffset? HiddenAt)
+    DateTimeOffset? HiddenAt,
+    bool DeliveryPending = false,
+    bool DeliveryGaveUp = false,
+    JobInterestDeliveryFailure? DeliveryFailure = null)
 {
+    /// <summary>How the forwarding of this decision is going.</summary>
+    public JobInterestSync Sync => (DeliveryPending, DeliveryGaveUp) switch
+    {
+        (false, _) => JobInterestSync.Settled,
+        (true, true) => JobInterestSync.Failed,
+        (true, false) => JobInterestSync.Pending,
+    };
+
     /// <summary>What a job nobody has decided anything about looks like.</summary>
     /// <remarks>
     /// Used by the read paths, which have no row to project for most jobs and must not create one
@@ -42,7 +88,10 @@ public sealed record JobInterestState(
             interest.Tracked,
             interest.TrackedAt,
             interest.Hidden,
-            interest.HiddenAt);
+            interest.HiddenAt,
+            interest.DeliveryPending,
+            interest.DeliveryGaveUp,
+            interest.DeliveryFailure);
     }
 }
 
@@ -53,7 +102,6 @@ public sealed record JobInterestState(
 /// <param name="Changed">
 /// <see langword="false"/> when the action asked for what was already true, which a double click
 /// and a retried delivery both produce. The route answers the same either way — that is what makes
-/// it idempotent — but the caller that will forward this to the provider needs to know, so that a
-/// no-op does not become an outgoing call.
+/// it idempotent — but nothing downstream should treat a no-op as a fresh decision.
 /// </param>
 public readonly record struct JobInterestApplied(JobInterestState State, bool Changed);

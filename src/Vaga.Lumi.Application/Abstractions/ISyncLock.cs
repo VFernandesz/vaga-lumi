@@ -1,7 +1,25 @@
 namespace Vaga.Lumi.Application.Abstractions;
 
 /// <summary>
-/// A lock held across instances, so only one of them runs a sync round at a time.
+/// Which background job a lock belongs to.
+/// </summary>
+/// <remarks>
+/// An enum rather than a free string, because a lock whose name has a typo in it is a lock that
+/// protects nothing and looks exactly like one that works. Two jobs, two locks: a delivery pass
+/// runs every half-minute and a catalogue round twice a day, and making them wait for each other
+/// would mean a sync holding the hidden list up for the length of a round.
+/// </remarks>
+public enum SyncLockName
+{
+    /// <summary>The twice-daily catalogue round, and the rescoring that follows it.</summary>
+    Catalog = 1,
+
+    /// <summary>The pass that forwards hidden-job decisions to the provider.</summary>
+    InterestDelivery = 2,
+}
+
+/// <summary>
+/// A named lock held across instances, so only one of them runs a given job at a time.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -19,11 +37,15 @@ namespace Vaga.Lumi.Application.Abstractions;
 public interface ISyncLock
 {
     /// <summary>
-    /// Takes the lock if it is free.
+    /// Takes the named lock if it is free.
     /// </summary>
+    /// <param name="name">Which job's lock to take.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
     /// <returns>
     /// A handle that releases the lock when disposed, or <see langword="null"/> when somebody else
     /// holds it. Null is an answer, not a failure.
     /// </returns>
-    public Task<IAsyncDisposable?> TryAcquireAsync(CancellationToken cancellationToken);
+    public Task<IAsyncDisposable?> TryAcquireAsync(
+        SyncLockName name,
+        CancellationToken cancellationToken);
 }

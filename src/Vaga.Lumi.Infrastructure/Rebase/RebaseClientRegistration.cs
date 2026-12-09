@@ -28,6 +28,14 @@ internal static class RebaseClientRegistration
     private const string CatalogPipelineName = "rebase-catalog";
 
     /// <summary>
+    /// The pipeline guarding the calls that write the hidden list. Separate from the catalogue's,
+    /// so a provider that is refusing writes does not open the circuit on the reads, and so the
+    /// breaker's throughput threshold counts the handful of calls a delivery pass makes rather
+    /// than mixing them with a round of pages.
+    /// </summary>
+    private const string InterestPipelineName = "rebase-interests";
+
+    /// <summary>
     /// Identifies this instance to the API without naming its owner: nothing personal travels in a
     /// header to a third party.
     /// </summary>
@@ -86,6 +94,21 @@ internal static class RebaseClientRegistration
         // retries against the same sixty.
         catalog.AddResilienceHandler(CatalogPipelineName, BuildCatalogPipeline);
         catalog.AddHttpMessageHandler<RebaseBudgetHandler>();
+
+        var interests = services.AddHttpClient<IRebaseInterests, RebaseInterestClient>(
+            (provider, client) =>
+            {
+                var options = provider.GetRequiredService<IOptions<RebaseOptions>>().Value;
+
+                ConfigureCommon(client, options);
+
+                // A real timeout, unlike the catalogue's, because this chain has no retry for it
+                // to cut short. One call, one bound.
+                client.Timeout = options.InterestTimeout;
+            });
+
+        interests.AddResilienceHandler(InterestPipelineName, BuildInterestPipeline);
+        interests.AddHttpMessageHandler<RebaseBudgetHandler>();
     }
 
     private static void ConfigureCommon(HttpClient client, RebaseOptions options)
@@ -139,6 +162,40 @@ internal static class RebaseClientRegistration
                 ShouldHandle = static args => ValueTask.FromResult(IsTransient(args.Outcome)),
             })
             .AddTimeout(options.CatalogAttemptTimeout);
+    }
+
+    /// <summary>
+    /// Builds the pipeline for the calls that write the hidden list: a circuit breaker, and
+    /// nothing else.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// No retry, on purpose, and it is the one decision in this file worth arguing with. The
+    /// outbox already retries: a failed delivery is written down with an attempt count and a due
+    /// time, and the worker comes back for it. A retry hidden here would spend two or three calls
+    /// inside what the row records as one attempt, so the attempt count — the number the give-up
+    /// rule is built on — would stop meaning anything, and a provider that is down would cost
+    /// three times the budget to discover it.
+    /// </para>
+    /// <para>
+    /// The breaker stays, because it is the opposite: it is what stops a pass from making the
+    /// same doomed call once per row while the provider is down.
+    /// </para>
+    /// </remarks>
+    private static void BuildInterestPipeline(
+        ResiliencePipelineBuilder<HttpResponseMessage> builder)
+    {
+        builder.AddCircuitBreaker(new HttpCircuitBreakerStrategyOptions
+        {
+            FailureRatio = 0.5,
+
+            // Lower still than the catalogue's. A delivery pass is a handful of calls, and a
+            // threshold it could never reach would make the breaker decoration.
+            MinimumThroughput = 3,
+            SamplingDuration = TimeSpan.FromSeconds(60),
+            BreakDuration = TimeSpan.FromSeconds(30),
+            ShouldHandle = static args => ValueTask.FromResult(IsTransient(args.Outcome)),
+        });
     }
 
     /// <summary>

@@ -67,6 +67,17 @@ public sealed class RebaseOptions
     public TimeSpan CatalogAttemptTimeout { get; set; } = TimeSpan.FromSeconds(45);
 
     /// <summary>
+    /// How long one call that writes the hidden list may take, retries included.
+    /// </summary>
+    /// <remarks>
+    /// There are no retries inside it — see <c>RebaseClientRegistration</c> — so this is the whole
+    /// of one delivery. Shorter than a catalogue page because the request has no body and the
+    /// response is a status code, and longer than <see cref="MaxBudgetWait"/> because the wait for
+    /// the local budget happens inside it.
+    /// </remarks>
+    public TimeSpan InterestTimeout { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
     /// How long a catalogue call may take including every retry. The outermost bound, so a
     /// misconfigured retry policy cannot hold a request open indefinitely.
     /// </summary>
@@ -141,6 +152,12 @@ public sealed class RebaseOptions
         // attempt timeout, be retried as if it were a network failure, and spend the very calls
         // the budget was holding back.
         && CatalogAttemptTimeout > MaxBudgetWait
+        && InterestTimeout > TimeSpan.Zero
+        && InterestTimeout <= TimeSpan.FromMinutes(2)
+        // The same rule as the catalogue's attempt timeout, for the same reason: the budget is
+        // consulted inside this bound, so a wait for it has to fit within one call or it surfaces
+        // as a timeout.
+        && InterestTimeout > MaxBudgetWait
         // A total that is not longer than one attempt would cut the first retry off before it ran,
         // which looks like a retry policy and is not one.
         && CatalogTotalTimeout > CatalogAttemptTimeout

@@ -102,7 +102,7 @@ A sincronização roda duas vezes por dia, logo depois das varreduras da Rebase 
   - **429** e **5xx** não dizem nada sobre o token: a rodada para, a credencial fica como está.
 - Tudo o que vem da API é tratado como entrada não confiável: validação de esquema, tamanho máximo de campos e sanitização do Markdown do anúncio antes de renderizar.
 
-**Escrita na Rebase** (acompanhar, ocultar, externas) passa por uma fila *outbox* no banco: a ação vale no painel na hora e é enviada à Rebase em segundo plano, com retentativa.
+**Escrita na Rebase** (acompanhar, ocultar, externas) passa por uma fila *outbox* no banco: a ação vale no painel na hora e é enviada à Rebase em segundo plano, com retentativa. A fila reconcilia estado, não repete eventos — o que sai é a diferença entre o que decidi e o que a Rebase já sabe.
 
 ## Compatibilidade e filtros
 
@@ -122,7 +122,7 @@ Toda vaga do catálogo aparece; a nota de 0 a 100 só ordena e filtra, e cada no
 - Cada cartão mostra "tem: C#, PostgreSQL · falta: Go, Kafka".
 - Filtros: nota mínima, skill, nível, contrato, empresa, data de publicação, status no pipeline.
 - Filtros ficam na URL (`?nota=70&skill=dotnet&nivel=pleno`) para salvar e compartilhar a busca.
-- Uma vaga só sai da lista quando eu a oculto; a ação vai também para `/eu/ocultas` e pode ser desfeita.
+- Uma vaga só sai da lista quando eu a oculto; a ação vai também para `/eu/ocultas` e pode ser desfeita. Se não der para avisar a Rebase, a tela diz.
 
 **Lacunas de skills (v2):** contagem das skills que faltam nas vagas com nota acima de 60, para orientar o que estudar.
 
@@ -222,7 +222,7 @@ A API é versionada em `/api/v1`, publica o OpenAPI e exige sessão em todas as 
 | `DELETE /me/credentials/rebase` | Remove o token | Registrado no `AuditLog`, na mesma transação da remoção. Idempotente: remover o que não existe não é erro e não gera registro |
 | `GET /jobs` | Lista com nota e filtros (`minScore`, `skill`, `level`, `contract`, `status`, `page`) | Tamanho de página com teto |
 | `GET /jobs/{slug}` | Detalhe com motivo da nota | Markdown já sanitizado |
-| `POST /jobs/{slug}/track`, `/hide`, `/unhide` | Acompanhar e ocultar | Vai para a *outbox* rumo à Rebase |
+| `PUT`/`DELETE /jobs/{slug}/tracking`, `/hidden` | Acompanhar e ocultar | Ocultar vai para a *outbox* rumo à Rebase; acompanhar fica local até a fase 4 |
 | `GET /applications`, `POST /applications`, `PATCH /applications/{id}` | Kanban | Mudança de estágio gera `ApplicationEvent` |
 | `POST /external-jobs` | Vaga externa por link | Só aceita `https`; o servidor não baixa a URL |
 | `GET /profile`, `PUT /profile` | Skills e preferências | Recalcula `JobMatch` em segundo plano |
@@ -320,11 +320,11 @@ Seis fases em sequência; cada uma termina com algo demonstrável e com os contr
 - [x] Tela de vagas ordenada pela nota, com filtros na URL
 - [x] Página da vaga com o anúncio sanitizado e o motivo da nota
 - [x] Acompanhar e ocultar uma vaga (decisão local, com filtro na lista)
-- [ ] *Outbox* que leva a decisão para a Rebase, com repetição e *backoff*
+- [x] *Outbox* que leva a ocultação para a Rebase, com repetição e *backoff*
 
 **Fase 4 — Pipeline e currículo adaptado** (pronta quando gero um PDF por vaga e acompanho a candidatura)
 
-- [ ] Kanban com histórico de estágios
+- [ ] Kanban com histórico de estágios (e, com ele, `PUT`/`DELETE /eu/vagas/{slug}`: acompanhar só vai para a Rebase quando houver etapa, porque o `DELETE` leva junto o histórico do processo)
 - [ ] Currículo base estruturado e versionado
 - [ ] Geração do currículo adaptado (saída validada por esquema) e PDF com QuestPDF
 - [ ] Rate limit e teto de custo na geração

@@ -1,5 +1,6 @@
 using Vaga.Lumi.Infrastructure;
 using Vaga.Lumi.Infrastructure.Catalog;
+using Vaga.Lumi.Infrastructure.Interests;
 using Vaga.Lumi.Infrastructure.Observability;
 
 var builder = Host.CreateApplicationBuilder(args);
@@ -15,6 +16,10 @@ builder.Services.AddInfrastructure(builder.Configuration);
 // The scheduler, and with it the only ICurrentUser this host has — one declared per scope, since a
 // background round has no request to read an identity from.
 builder.Services.AddCatalogSync(builder.Configuration);
+
+// The outbox that forwards hidden jobs to the provider. After the line above, which is what
+// registers the per-scope identity a delivery pass runs under.
+builder.Services.AddInterestDelivery(builder.Configuration);
 
 var host = builder.Build();
 host.Run();

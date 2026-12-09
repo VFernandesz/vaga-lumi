@@ -485,6 +485,39 @@ public sealed class JobEndpointsTests : IAsyncLifetime
         Assert.True(body.GetProperty("interest").GetProperty("hidden").GetBoolean());
     }
 
+    /// <summary>
+    /// Hiding is forwarded to the provider, so the answer has to say whether that has happened
+    /// yet. Without it a screen can only claim the decision landed everywhere, which is a lie
+    /// about somebody else's system — and the Rebase panel is where they would see it.
+    /// </summary>
+    [Fact]
+    public async Task Hiding_Answers_ThatTheProviderHasNotBeenToldYet()
+    {
+        var reader = await SeedUserAsync();
+        await SeedJobAsync("fresh");
+
+        var (_, interest) = await DecideAsync(reader, "fresh", HttpMethod.Put, "hidden");
+
+        Assert.Equal("Pending", interest.GetProperty("sync").GetString());
+        Assert.Equal(JsonValueKind.Null, interest.GetProperty("syncFailure").ValueKind);
+    }
+
+    /// <summary>
+    /// Following is never forwarded, so it is settled the moment it is recorded. The two
+    /// decisions sharing one response shape is what makes this worth asserting: it would be easy
+    /// for the star to inherit the star-shaped lie.
+    /// </summary>
+    [Fact]
+    public async Task Following_Answers_ThatThereIsNothingToForward()
+    {
+        var reader = await SeedUserAsync();
+        await SeedJobAsync("fresh");
+
+        var (_, interest) = await DecideAsync(reader, "fresh", HttpMethod.Put, "tracking");
+
+        Assert.Equal("Settled", interest.GetProperty("sync").GetString());
+    }
+
     [Theory]
     [InlineData("tracking", "tracked")]
     [InlineData("hidden", "hidden")]

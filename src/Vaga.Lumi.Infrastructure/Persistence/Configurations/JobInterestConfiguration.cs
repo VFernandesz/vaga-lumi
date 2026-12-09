@@ -29,6 +29,14 @@ internal sealed class JobInterestConfiguration : IEntityTypeConfiguration<JobInt
         builder.HasIndex(interest => new { interest.UserId, interest.Tracked })
             .HasFilter("\"Tracked\"");
 
+        // The outbox. Filtered to the rows with something scheduled, which is almost never more
+        // than a handful, so the worker's "is there anything to do" runs against an index the size
+        // of the backlog rather than the size of everything anybody ever hid. The order of the
+        // columns follows the two questions asked of it: whose work is waiting, and which of one
+        // person's is due.
+        builder.HasIndex(interest => new { interest.UserId, interest.DeliveryDueAt })
+            .HasFilter("\"DeliveryDueAt\" IS NOT NULL");
+
         builder.HasOne<Job>()
             .WithMany()
             .HasForeignKey(interest => interest.JobId)
@@ -36,6 +44,14 @@ internal sealed class JobInterestConfiguration : IEntityTypeConfiguration<JobInt
 
         builder.Property(interest => interest.Tracked).IsRequired();
         builder.Property(interest => interest.Hidden).IsRequired();
+        builder.Property(interest => interest.HiddenDelivered).IsRequired();
+        builder.Property(interest => interest.DeliveryAttempts).IsRequired();
+
+        // Text, like every other enum here: a row inspected while something is going wrong should
+        // say "TokenRejected", and renumbering the enum must not change what old rows mean.
+        builder.Property(interest => interest.DeliveryFailure)
+            .HasConversion<string>()
+            .HasMaxLength(32);
         builder.Property(interest => interest.CreatedAt).IsRequired();
         builder.Property(interest => interest.UpdatedAt).IsRequired();
     }

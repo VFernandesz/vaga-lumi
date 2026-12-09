@@ -16,6 +16,9 @@ const TRACKED: JobInterest = {
   trackedAt: "2026-12-08T12:00:00+00:00",
   hidden: false,
   hiddenAt: null,
+  // Following is never forwarded, so it is settled the moment it is recorded.
+  sync: "Settled",
+  syncFailure: null,
 };
 
 const HIDDEN: JobInterest = {
@@ -23,6 +26,8 @@ const HIDDEN: JobInterest = {
   trackedAt: null,
   hidden: true,
   hiddenAt: "2026-12-08T12:00:00+00:00",
+  sync: "Pending",
+  syncFailure: null,
 };
 
 /**
@@ -96,12 +101,16 @@ describe("readInterest", () => {
         trackedAt: "2026-12-08T12:00:00+00:00",
         hidden: false,
         hiddenAt: null,
+        sync: "Settled",
+        syncFailure: null,
       }),
     ).toEqual({
       tracked: true,
       trackedAt: "2026-12-08T12:00:00+00:00",
       hidden: false,
       hiddenAt: null,
+      sync: "Settled",
+      syncFailure: null,
     });
   });
 
@@ -118,17 +127,55 @@ describe("readInterest", () => {
     ["a number", 1],
     ["a flag of the wrong type", { tracked: "yes", hidden: false }],
     ["a missing flag", { tracked: true }],
+
+    // As strict as the flags. Defaulting a missing or unknown `sync` to
+    // "Settled" would be the screen claiming a delivery nobody made.
+    ["a missing sync", { tracked: true, hidden: false }],
+    ["an unknown sync", { tracked: true, hidden: false, sync: "Queued" }],
+    ["a sync of the wrong type", { tracked: true, hidden: false, sync: 2 }],
   ])("refuses %s", (_name, value) => {
     expect(readInterest(value)).toBe("unreadable");
   });
 
+  /** The reason is free text from the API, so an absent one is just absent. */
+  it("reads a failed delivery with its reason", () => {
+    expect(
+      readInterest({
+        tracked: false,
+        trackedAt: null,
+        hidden: true,
+        hiddenAt: null,
+        sync: "Failed",
+        syncFailure: "JobUnknown",
+      }),
+    ).toEqual({
+      tracked: false,
+      trackedAt: null,
+      hidden: true,
+      hiddenAt: null,
+      sync: "Failed",
+      syncFailure: "JobUnknown",
+    });
+  });
+
   /** A timestamp is shown, never computed with, so an empty one is just absent. */
   it("reads an empty timestamp as none", () => {
-    expect(readInterest({ tracked: true, trackedAt: "", hidden: false, hiddenAt: 7 })).toEqual({
+    expect(
+      readInterest({
+        tracked: true,
+        trackedAt: "",
+        hidden: false,
+        hiddenAt: 7,
+        sync: "Settled",
+        syncFailure: "",
+      }),
+    ).toEqual({
       tracked: true,
       trackedAt: null,
       hidden: false,
       hiddenAt: null,
+      sync: "Settled",
+      syncFailure: null,
     });
   });
 });
