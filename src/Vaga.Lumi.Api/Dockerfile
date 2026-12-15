@@ -2,7 +2,7 @@
 
 # The SDK tag is pinned to the exact version global.json asks for. A floating 10.0 tag could
 # resolve to a feature band below 10.0.4xx, and the build would fail on the SDK check.
-FROM mcr.microsoft.com/dotnet/sdk:10.0.404-noble AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405-noble AS build
 WORKDIR /src
 
 # Restore sees only the files that shape the dependency graph, so editing C# does not
