@@ -45,7 +45,7 @@ internal sealed partial class LocalFileStorage : IFileStorage
 
         Directory.CreateDirectory(directory);
 
-        var temporary = Path.Combine(directory, $".{Guid.NewGuid():N}.tmp");
+        var temporary = Path.Join(directory, $".{Guid.NewGuid():N}.tmp");
 
         try
         {
@@ -65,8 +65,9 @@ internal sealed partial class LocalFileStorage : IFileStorage
         }
         catch
         {
-            // Best effort: the temporary name is never read, so a leftover is clutter, not harm.
-            TryDelete(temporary);
+            // Best effort: the temporary name is never read, so a leftover is clutter, not harm,
+            // and the original failure is the one worth reporting.
+            _ = TryDelete(temporary);
             throw;
         }
     }
@@ -107,7 +108,7 @@ internal sealed partial class LocalFileStorage : IFileStorage
             throw new ArgumentException("The file key is not in the accepted shape.", nameof(key));
         }
 
-        var path = Path.GetFullPath(Path.Combine(_root, key));
+        var path = Path.GetFullPath(Path.Join(_root, key));
 
         if (!path.StartsWith(_root + Path.DirectorySeparatorChar, StringComparison.Ordinal))
         {
@@ -117,17 +118,16 @@ internal sealed partial class LocalFileStorage : IFileStorage
         return path;
     }
 
-    private static void TryDelete(string path)
+    private static bool TryDelete(string path)
     {
         try
         {
             File.Delete(path);
+            return true;
         }
-        catch (IOException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-        }
-        catch (UnauthorizedAccessException)
-        {
+            return false;
         }
     }
 
