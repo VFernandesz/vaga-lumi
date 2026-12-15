@@ -319,9 +319,9 @@ public sealed class TailoringDispatcherTests
             return Task.CompletedTask;
         }
 
+        // The dispatcher only writes; a read from it would be a bug worth failing on.
         public Task<Stream?> OpenReadAsync(string key, CancellationToken cancellationToken) =>
-            Task.FromResult<Stream?>(
-                Written.TryGetValue(key, out var bytes) ? new MemoryStream(bytes) : null);
+            throw new NotSupportedException("The dispatcher never reads a file back.");
     }
 
     private sealed class FixedTime(DateTimeOffset now) : TimeProvider
