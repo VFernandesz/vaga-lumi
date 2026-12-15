@@ -38,6 +38,7 @@ internal sealed partial class PostgresAdvisoryLock : ISyncLock
     {
         SyncLockName.Catalog => 0x5641_4C55_4D49_0001,
         SyncLockName.InterestDelivery => 0x5641_4C55_4D49_0002,
+        SyncLockName.Tailoring => 0x5641_4C55_4D49_0003,
         _ => throw new ArgumentOutOfRangeException(nameof(name), name, "Unknown lock."),
     };
 

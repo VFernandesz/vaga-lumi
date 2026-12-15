@@ -65,15 +65,15 @@ closes a project cycle. The tests cover what MSBuild cannot see, such as `Api �
 
 | Project | Today | Planned |
 | --- | --- | --- |
-| `Vaga.Lumi.Domain` | `User`, `UserSession`, `ProviderCredential`, `ProviderToken`, `AuditLog`, `Job`, `SyncRun`, `CatalogJob`, `Profile`, `ProfileSkill`, `SkillKey`, `SkillVocabulary`, `IUserOwned`, `JobScorer`, `MatchScore`, `JobMatch`, `JobInterest`, `JobInterestEvent`, `PipelineStage`, `PipelineOutcome`, `ResumeVersion`, `ResumeDocument`, `YearMonth` | the tailored résumé |
-| `Vaga.Lumi.Application` | the ports (`ICurrentUser`, `IRebaseCatalog`, `ICatalogSource`, `ISyncLock`, `ICatalogSyncTargets`, `IMarkdownSanitizer`, `IProfileStore`, `IJobMatchStore`, `IJobListStore`, `IJobDetailStore`, `IJobInterestStore`, `IInterestOutbox`, `IInterestPublisher`, `IRebaseInterests`, `IPipelineStore`, `IResumeStore`, …), the `CatalogSynchronizer`, `JobMatcher`, `JobReader` and `InterestDispatcher` use cases, the `PipelineBoard` read model, `SyncSchedule` and `InterestDeliveryPolicy` | more use cases, DTOs, FluentValidation validators |
-| `Vaga.Lumi.Infrastructure` | `AppDbContext` with `UserId` scoping, thirteen migrations, the masking log set-up, the Rebase clients with Polly and the shared call budget, the catalogue, profile, match, job list, job detail, job interest, pipeline, résumé and outbox stores, the scheduled sync and the hidden-job delivery pass with their advisory locks, the recalculation that follows a round, the advert sanitiser | `IFileStorage`, `IChatClient` adapters |
-| `Vaga.Lumi.Api` | GitHub OAuth with a server-side session, antiforgery, `/me/credentials/rebase`, `/me/profile`, `/me/resume`, `/jobs`, `/jobs/{slug}`, the four decision routes, `/jobs/{slug}/stage`, `/jobs/{slug}/events`, `/pipeline`, health probes, `ProblemDetails`, forwarded headers, OpenAPI | the tailored résumé, rate limiting |
-| `Vaga.Lumi.Worker` | host that composes the infrastructure, the twice-daily catalogue sync with the recalculation after it, and the poll that forwards hidden jobs to the provider | PDF generation |
-| `tests/…UnitTests` | domain entities, `ProviderToken`, the catalogue query and result types, the sync schedule, the skill vocabulary, the profile, the match score and the recalculation, `JobInterest` with its stage, history and delivery state, `JobReader`, the delivery backoff and dispatcher, the résumé document and its versions | the tailored résumé |
+| `Vaga.Lumi.Domain` | `User`, `UserSession`, `ProviderCredential`, `ProviderToken`, `AuditLog`, `Job`, `SyncRun`, `CatalogJob`, `Profile`, `ProfileSkill`, `SkillKey`, `SkillVocabulary`, `IUserOwned`, `JobScorer`, `MatchScore`, `JobMatch`, `JobInterest`, `JobInterestEvent`, `PipelineStage`, `PipelineOutcome`, `ResumeVersion`, `ResumeDocument`, `YearMonth`, `ResumeTailor`, `TailoredResume` | the model-written tailoring |
+| `Vaga.Lumi.Application` | the ports (`ICurrentUser`, `IRebaseCatalog`, `ICatalogSource`, `ISyncLock`, `ICatalogSyncTargets`, `IMarkdownSanitizer`, `IProfileStore`, `IJobMatchStore`, `IJobListStore`, `IJobDetailStore`, `IJobInterestStore`, `IInterestOutbox`, `IInterestPublisher`, `IRebaseInterests`, `IPipelineStore`, `IResumeStore`, `ITailoredResumeStore`, `ITailoringBacklog`, `IResumeRenderer`, `IFileStorage`, …), the `CatalogSynchronizer`, `JobMatcher`, `JobReader`, `InterestDispatcher` and `TailoringDispatcher` use cases, the `PipelineBoard` read model, `SyncSchedule`, `InterestDeliveryPolicy` and `TailoringPolicy` | more use cases, DTOs, FluentValidation validators |
+| `Vaga.Lumi.Infrastructure` | `AppDbContext` with `UserId` scoping, fourteen migrations, the masking log set-up, the Rebase clients with Polly and the shared call budget, the catalogue, profile, match, job list, job detail, job interest, pipeline, résumé, tailored résumé and outbox stores, the scheduled sync, the hidden-job delivery pass and the tailoring pass with their advisory locks, the recalculation that follows a round, the advert sanitiser, the QuestPDF renderer, `LocalFileStorage` | `IChatClient` adapters |
+| `Vaga.Lumi.Api` | GitHub OAuth with a server-side session, antiforgery, `/me/credentials/rebase`, `/me/profile`, `/me/resume`, `/jobs`, `/jobs/{slug}`, the four decision routes, `/jobs/{slug}/stage`, `/jobs/{slug}/events`, `/pipeline`, `/jobs/{slug}/tailored-resumes`, `/tailored-resumes/{id}` and its PDF, rate limiting on login and on tailoring, health probes, `ProblemDetails`, forwarded headers, OpenAPI | the model-written tailoring |
+| `Vaga.Lumi.Worker` | host that composes the infrastructure, the twice-daily catalogue sync with the recalculation after it, the poll that forwards hidden jobs to the provider, and the poll that draws tailored résumés | the model-written tailoring |
+| `tests/…UnitTests` | domain entities, `ProviderToken`, the catalogue query and result types, the sync schedule, the skill vocabulary, the profile, the match score and the recalculation, `JobInterest` with its stage, history and delivery state, `JobReader`, the delivery backoff and dispatcher, the résumé document and its versions, the tailoring rules, the tailoring dispatcher and its policy | the model-written tailoring |
 | `tests/…IntegrationTests` | health probes, auth, user scoping and BOLA against PostgreSQL via Testcontainers, the Rebase clients and whole sync rounds against WireMock | grows with the endpoints |
 | `tests/…ArchitectureTests` | 6 layer rules | grows with the layers |
-| `web/` | App Router shell, server-side health call, CSP nonce, the settings and profile screens, the job list with its filters, the job page with the sanitised advert and its process history, the save/stage/hide controls, the pipeline board, and the résumé editor with its version list | drag and drop, shadcn/ui |
+| `web/` | App Router shell, server-side health call, CSP nonce, the settings and profile screens, the job list with its filters, the job page with the sanitised advert and its process history, the save/stage/hide controls, the pipeline board, the résumé editor with its version list, and the tailored résumés on the job page | drag and drop, shadcn/ui |
 
 ## Runtime topology
 
@@ -122,6 +122,11 @@ Four properties this diagram is really about, all verified by the `Container ima
 convenience: the worker decrypts the Rebase token the API encrypted, and Data Protection cannot read
 a payload written by another key ring. Leaving the setting out stops the worker at start-up rather
 than producing a sync that mysteriously finds no credential.
+
+Both also mount a `files` volume at `/files`, for the tailored résumé PDFs: the worker writes them and
+the API serves them to their owner. Either may start first, and Docker seeds a fresh volume from the
+image of whichever does, so both images carry `/files` owned by the non-root user
+([adr/0025](adr/0025-tailored-resume-by-rules.md)).
 
 Both .NET services run from chiseled images — no shell, no package manager — as a non-root user
 (`uid 1654`), with a read-only root filesystem and every Linux capability dropped. `web` runs the
@@ -312,8 +317,8 @@ the marker, a destructuring policy refuses whole objects of sensitive types, and
 
 Nothing below exists in the repository today:
 
-- the tailored résumé generated per job, and QuestPDF, so nothing yet calls an `IChatClient`
-- the per-user LLM rate limit and cost cap that has to land with it
+- the model-written tailored résumé, so nothing yet calls an `IChatClient`: the rules mode is here
+- the LLM cost cap that has to land with it; the per-user rate limit on generation is here already
 - delivery of the pipeline *history*: the stage and the hiding go to the provider, the notes do not
 
 Both constraints that were open for phase 1 are settled. The read-only root filesystem needs a
@@ -782,7 +787,7 @@ thing the tailored résumé will generate from.
 | The document | `ResumeDocument`, `ResumeHeader`, `ResumeExperience`, `ResumeBullet`, `ResumeEducation`, `ResumeSkill` | the sections, their bounds, and value equality |
 | A month | `YearMonth` | month precision, `yyyy-MM`, no day and no offset |
 | A version | `ResumeVersion` | the number, the owner, and the frozen document |
-| The column | `ResumeVersionConfiguration` | one `jsonb` document, unique on `(UserId, Version)` |
+| The column | `ResumeVersionConfiguration`, `ResumeDocumentMapping` | one `jsonb` document, with `(UserId, Version)` as an alternate key |
 | The writes and reads | `IResumeStore` / `ResumeStore` | the current version, one version, a page of them, and the append |
 | The routes | `GET /me/resume`, `GET /me/resume/versions`, `GET /me/resume/versions/{version}`, `PUT /me/resume` | read, list, read one, save |
 | The screen | `web/src/app/curriculo`, `_components/resume-form.tsx`, `lib/resume.ts` | the editor and the version list |
@@ -818,6 +823,71 @@ no name is not a shape this model can hold, and the screen has to tell "nothing 
 of typing disappears.
 
 Reasons and alternatives are in [adr/0024](adr/0024-the-base-resume-in-versions.md).
+
+## The tailored résumé
+
+A PDF per job, cut from the base résumé. The API queues the request, and the worker tailors, draws
+and stores the PDF.
+
+| Piece | Where | What it decides |
+| --- | --- | --- |
+| The rules | `ResumeTailor.ByRules` | which lines are kept and in what order; nothing is written |
+| A generation | `TailoredResume` | one row per request: `Pending`, then `Ready` or `Failed`, once |
+| The request | `ITailoredResumeStore` / `TailoredResumeStore`, `TailoringPolicy` | one pending per job, the daily limit, the base version fixed at request time |
+| The pass | `TailoringRunner`, `TailoringDispatcher`, `ITailoringBacklog`, `ITailoringTargets` | lock, ids only across users, then a scope per person |
+| The drawing | `IResumeRenderer` / `QuestPdfResumeRenderer` | one plain page, embedded font, throws on a missing glyph |
+| The file | `IFileStorage` / `LocalFileStorage` | the one key shape, the root check, the atomic write |
+| The routes | `POST`/`GET /jobs/{slug}/tailored-resumes`, `GET /tailored-resumes/{id}`, `GET /tailored-resumes/{id}/pdf` | queue, list, watch, download |
+| The screen | `_components/tailored-resumes.tsx`, `lib/tailoring.ts` | the button, the status list, polling while pending, the download link |
+
+```mermaid
+sequenceDiagram
+    participant Page as job page
+    participant Api as api
+    participant Db as PostgreSQL
+    participant Worker as worker
+    participant Files as files volume
+
+    Page->>Api: POST /jobs/{slug}/tailored-resumes
+    Api->>Db: pending for this job? daily count? current version?
+    Api->>Db: insert Pending row
+    Api-->>Page: 202 + Location
+    loop every 5 s
+        Worker->>Db: who has Pending rows? (ids only)
+        Worker->>Db: this person's pending rows + job skills
+        Worker->>Worker: ByRules, then QuestPDF
+        Worker->>Files: tailored/{id}.pdf (temp file, then move)
+        Worker->>Db: Ready (document, matched skills, key, size)
+    end
+    Page->>Api: GET /jobs/{slug}/tailored-resumes (every 3 s while pending)
+    Page->>Api: GET /tailored-resumes/{id}/pdf
+    Api->>Db: the row, under the owner filter
+    Api->>Files: open the key the row names
+    Api-->>Page: application/pdf, attachment, no-store
+```
+
+What makes this safe to expose:
+
+- **The key never comes from a request.** It is derived from the row id, and the row is read under
+  the owner filter, so another person's id is a 404 indistinguishable from one that does not exist.
+  `LocalFileStorage` also refuses any key outside `\A[a-z]{1,32}/[0-9a-f]{32}\.pdf\z` and checks the
+  resolved path is under the root, in case that rule is ever widened.
+- **Nothing in a résumé is interpreted.** QuestPDF draws text: no Markdown, no links, no images, and
+  no browser that could be made to fetch anything.
+- **Two limits.** A burst limit per user on the route stops a stuck button. A daily limit counted in
+  the database survives restarts and answers 429 with `Retry-After`.
+
+A ready row keeps the tailored document beside the PDF, through the same `ResumeDocumentMapping` the
+base résumé uses. A second owner of a CLR type makes EF Core convert it to a shared-type entity per
+owner, and when that happens after the first owner was configured, the element converter on the
+bullets' skill list is lost and the model refuses to build. `ResumeDocumentMapping.DeclareOwners`
+declares both trees before any configuration runs, so the conversion happens while there is nothing
+yet to lose.
+
+`(UserId, BaseVersion)` is a foreign key to the base résumé, with `Restrict`: a version a PDF names
+cannot be removed by a future pruning without that pruning deciding about the PDF first.
+
+Reasons and alternatives are in [adr/0025](adr/0025-tailored-resume-by-rules.md).
 
 ## The audit trail
 

@@ -9,7 +9,9 @@ using Vaga.Lumi.Domain.Interests;
 using Vaga.Lumi.Domain.Matching;
 using Vaga.Lumi.Domain.Profiles;
 using Vaga.Lumi.Domain.Resumes;
+using Vaga.Lumi.Domain.Tailoring;
 using Vaga.Lumi.Domain.Users;
+using Vaga.Lumi.Infrastructure.Persistence.Configurations;
 
 namespace Vaga.Lumi.Infrastructure.Persistence;
 
@@ -110,12 +112,24 @@ public sealed class AppDbContext : DbContext
     /// </remarks>
     public DbSet<ResumeVersion> ResumeVersions => Set<ResumeVersion>();
 
+    /// <summary>
+    /// Résumés tailored to one job each, generated in the background. Personal, so the owner filter
+    /// applies.
+    /// </summary>
+    /// <remarks>
+    /// A row per generation, never overwritten: what was printed for a job stays answerable after
+    /// the base résumé or the job has moved on.
+    /// </remarks>
+    public DbSet<TailoredResume> TailoredResumes => Set<TailoredResume>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
 
         base.OnModelCreating(modelBuilder);
 
+        // Before the configurations, not inside them: see DeclareOwners.
+        ResumeDocumentMapping.DeclareOwners(modelBuilder);
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
 
         ApplyUserScoping(modelBuilder);

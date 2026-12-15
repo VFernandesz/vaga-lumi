@@ -37,6 +37,13 @@ internal sealed class VagaLumiApiFactory(
     internal const string UnreachableDatabase =
         "Host=127.0.0.1;Port=1;Database=vagalumi;Username=vagalumi;Password=unused;Timeout=1";
 
+    /// <summary>
+    /// This host's file storage root: a fresh directory per factory, so a test can put a PDF where
+    /// the worker would have and see the API serve it.
+    /// </summary>
+    internal string FilesRoot { get; } =
+        Path.Join(Path.GetTempPath(), "vaga-lumi-tests", "files", Guid.NewGuid().ToString("n"));
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
@@ -52,6 +59,10 @@ internal sealed class VagaLumiApiFactory(
         builder.UseSetting(
             "DataProtection:KeysDirectory",
             Path.Join(Path.GetTempPath(), "vaga-lumi-tests", Guid.NewGuid().ToString("n")));
+
+        // The same for the file storage, and a directory per factory, so one test's PDFs are never
+        // another's. Exposed so a test can look at what the worker would have written.
+        builder.UseSetting("FileStorage:Root", FilesRoot);
 
         // Login is validated at boot, so the host does not start without these. Values that are
         // obviously not credentials: no test here completes a real GitHub exchange.

@@ -72,6 +72,10 @@ public sealed class CatalogSyncTests : IAsyncLifetime, IDisposable
 
         // The catalogue and the run log are shared, so they cannot be scoped by owner the way the
         // personal tables are. Emptying them is what lets the assertions below count rows.
+        // A tailored resume holds its job by a restrictive key, so it goes first.
+        await context.TailoredResumes
+            .IgnoreQueryFilters()
+            .ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         await context.Jobs.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         await context.SyncRuns.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
 

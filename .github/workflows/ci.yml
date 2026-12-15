@@ -252,6 +252,9 @@ jobs:
           # scheduler after AddInfrastructure accepted the connection string and the Data
           # Protection keys directory, both of which are fatal when missing.
           docker compose logs worker --no-color | grep -F "The catalogue sync is scheduled for"
+          # The tailoring poll started, which means the files root was accepted too: like the
+          # key ring, a missing FileStorage__Root stops the host.
+          docker compose logs worker --no-color | grep -F "are drawn every"
           # The database must not be reachable from the host.
           if curl --silent --max-time 3 telnet://127.0.0.1:5432 2>/dev/null; then
             echo "::error::the database port is published to the host"

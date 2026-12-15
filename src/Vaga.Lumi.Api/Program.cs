@@ -12,6 +12,7 @@ using Vaga.Lumi.Api.Jobs;
 using Vaga.Lumi.Api.Pipeline;
 using Vaga.Lumi.Api.Profiles;
 using Vaga.Lumi.Api.Resumes;
+using Vaga.Lumi.Api.Tailoring;
 using Vaga.Lumi.Application.Abstractions;
 using Vaga.Lumi.Infrastructure;
 using Vaga.Lumi.Infrastructure.Observability;
@@ -90,6 +91,10 @@ builder.Services.AddRateLimiter(options =>
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0,
             }));
+
+    // Per user, since by then there is one. See TailoringEndpoints.Partition for why a burst limit
+    // sits beside the daily one.
+    options.AddPolicy(TailoringEndpoints.RequestRateLimitPolicy, TailoringEndpoints.Partition);
 });
 
 // AddDbContextCheck opens a connection and runs a trivial query. That is the whole difference from
@@ -167,5 +172,6 @@ app.MapProfileEndpoints();
 app.MapJobEndpoints();
 app.MapPipelineEndpoints();
 app.MapResumeEndpoints();
+app.MapTailoringEndpoints();
 
 app.Run();

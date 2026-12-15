@@ -41,6 +41,8 @@ services:
       # Where the Data Protection key ring lives. Not a secret and not in .env: it is a path
       # inside the container, fixed by the volume below.
       DataProtection__KeysDirectory: /keys
+      # Where the tailored résumé PDFs are read from. The worker writes them; see the volume.
+      FileStorage__Root: /files
       # GitHub OAuth app. The id is not a secret; the secret comes from .env and is never
       # logged. Without both the API refuses to start, rather than failing at the first login.
       Auth__ClientId: ${GITHUB_CLIENT_ID:?missing GITHUB_CLIENT_ID, copy .env.example to .env}
@@ -53,6 +55,10 @@ services:
       # paste the token again. read_only above covers the root filesystem; a volume stays
       # writable, which is why the keys go in one rather than under /tmp.
       - dpkeys:/keys
+      # The generated PDFs: written by the worker, served by this host to their owner only.
+      # A volume for the reason the key ring is in one: the root filesystem is read-only, and the
+      # files must outlive the container or a ready row would point at nothing.
+      - files:/files
     ports:
       # Bound to 127.0.0.1: not reachable from the local network.
       - '127.0.0.1:${API_PORT:-8080}:8080'
@@ -79,9 +85,13 @@ services:
       # decrypts the Rebase token the API encrypted, and Data Protection cannot read a payload
       # written by another key ring.
       DataProtection__KeysDirectory: /keys
+      # Where the tailored résumé PDFs are written, for the API to serve.
+      FileStorage__Root: /files
     volumes:
       # The API's key ring, mounted here as well. See the note on the api service.
       - dpkeys:/keys
+      # The PDFs this host draws. The same volume as the api service's.
+      - files:/files
     read_only: true
     tmpfs:
       - /tmp
@@ -121,3 +131,4 @@ services:
 volumes:
   pgdata:
   dpkeys:
+  files:

@@ -5,7 +5,7 @@ namespace Vaga.Lumi.Application.Abstractions;
 /// </summary>
 /// <remarks>
 /// An enum rather than a free string, because a lock whose name has a typo in it is a lock that
-/// protects nothing and looks exactly like one that works. Two jobs, two locks: a delivery pass
+/// protects nothing and looks exactly like one that works. A lock per job: a delivery pass
 /// runs every half-minute and a catalogue round twice a day, and making them wait for each other
 /// would mean a sync holding the hidden list up for the length of a round.
 /// </remarks>
@@ -16,6 +16,9 @@ public enum SyncLockName
 
     /// <summary>The pass that forwards hidden-job decisions to the provider.</summary>
     InterestDelivery = 2,
+
+    /// <summary>The pass that draws the tailored résumés somebody asked for.</summary>
+    Tailoring = 3,
 }
 
 /// <summary>

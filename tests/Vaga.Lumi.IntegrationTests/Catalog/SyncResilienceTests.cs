@@ -97,6 +97,10 @@ public sealed class SyncResilienceTests : IAsyncLifetime, IDisposable, IClassFix
 
         // The catalogue and the run log are shared rather than personal, so they cannot be scoped
         // by owner the way the other tables are. Emptying them is what lets a count mean something.
+        // A tailored resume holds its job by a restrictive key, so it goes first.
+        await context.TailoredResumes
+            .IgnoreQueryFilters()
+            .ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         await context.Jobs.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         await context.SyncRuns.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         await context.ProviderCredentials
@@ -270,6 +274,7 @@ public sealed class SyncResilienceTests : IAsyncLifetime, IDisposable, IClassFix
             {
                 ["ConnectionStrings:Default"] = _connectionString,
                 ["DataProtection:KeysDirectory"] = _keys.FullName,
+                ["FileStorage:Root"] = Path.Join(_keys.FullName, "files"),
                 ["Rebase:BaseAddress"] = _stub.BaseAddress,
                 ["Rebase:MaxRetryAttempts"] = RetryAttempts.ToString(
                     System.Globalization.CultureInfo.InvariantCulture),

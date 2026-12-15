@@ -2,6 +2,7 @@ using Vaga.Lumi.Infrastructure;
 using Vaga.Lumi.Infrastructure.Catalog;
 using Vaga.Lumi.Infrastructure.Interests;
 using Vaga.Lumi.Infrastructure.Observability;
+using Vaga.Lumi.Infrastructure.Tailoring;
 
 var builder = Host.CreateApplicationBuilder(args);
 
@@ -20,6 +21,10 @@ builder.Services.AddCatalogSync(builder.Configuration);
 // The outbox that forwards hidden jobs to the provider. After the line above, which is what
 // registers the per-scope identity a delivery pass runs under.
 builder.Services.AddInterestDelivery(builder.Configuration);
+
+// The tailored résumés: the poll that draws the PDFs somebody asked for. Also after the per-scope
+// identity, for the same reason.
+builder.Services.AddTailoring();
 
 var host = builder.Build();
 host.Run();

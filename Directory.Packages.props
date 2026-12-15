@@ -127,6 +127,16 @@
     <PackageVersion Include="Markdig" Version="1.6.0" />
   </ItemGroup>
 
+  <!--
+    QuestPDF lays out the tailored résumé as a PDF in-process, so no headless browser ships in
+    the worker image. The Community licence covers this project (MIT, no revenue); its native
+    renderer needs only libc, libstdc++ and zlib, which the chiseled runtime already carries, and
+    it embeds its own font, so no fontconfig either. See docs/adr/0025.
+  -->
+  <ItemGroup Label="Documents">
+    <PackageVersion Include="QuestPDF" Version="2026.9.2" />
+  </ItemGroup>
+
   <!-- xUnit v3 on Microsoft.Testing.Platform: no VSTest adapter, no coverlet collector. See dotnet.config. -->
   <ItemGroup Label="Testing">
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />

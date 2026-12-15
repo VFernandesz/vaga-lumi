@@ -75,8 +75,9 @@ the features listed above are not. [`docs/PLAN.md`](docs/PLAN.md) tracks the six
 | A board by stage, with stage history and notes | done |
 | Carrying the stage to Rebase, through the same outbox | done |
 | A structured, versioned base resume | done |
-| A tailored resume per job, schema-validated, as a PDF | to do |
-| Rate limit and cost ceiling on generation | to do |
+| A tailored resume per job, by rules, as a PDF | done |
+| Rate limit on generation: a per-user burst limit and a daily limit | done |
+| A model-tailored resume, schema-validated, with a cost ceiling | to do |
 
 Phases 0, 1 and 2 are complete: you can sign in, store the token, and the job catalogue keeps
 itself current twice a day, scoped per user. Phase 3 is under way — the profile with weighted
@@ -112,8 +113,18 @@ will let the tailored resume pick which lines to keep — with no LLM at all, if
 becomes a new version and a version never changes: saving without editing anything creates no
 version, yesterday's version is still there to read, and later on it is what will say where each
 PDF came from. Dates are a month and a year, with no day, because that is how resumes are written —
-a blank end means you are still there. The tailored resume per job, as a PDF, is what is left to
-close the phase.
+a blank end means you are still there.
+
+And the tailored resume per job now comes out of it, as a PDF. On the job's page a button asks for
+one; the worker draws it in the background and the screen follows along until the file is ready to
+download. For now this is the rules mode, with no LLM: lines that are evidence of the job's skills
+move up, lines about other skills only are left out, and nothing is rewritten — no job disappears
+and no sentence is invented. Every generation is kept with the resume version it came from, so
+"what did I send them in March" stays answerable. The PDF is served only to whoever asked for it,
+and a daily limit says when you can ask again. An emoji in the resume does not make it into the PDF
+yet: the font has no glyph for it, and the generation fails saying so rather than printing an
+empty box. The model mode, which rewrites lines inside a schema and under a cost ceiling, is what
+is left to close the phase.
 
 ## How it is built
 
@@ -221,6 +232,12 @@ caller. The screen is told whether a token is stored and when it last worked, an
 gets: not the token, not a prefix of it. The keys live in a volume, not in the image and not in the
 database. What that protects, stated without overselling it: a database dump or a leaked backup,
 not a host already compromised.
+
+**The resume PDF.** Drawn in C# with QuestPDF, with no browser behind it: nothing in a resume can
+make the server fetch a URL or run a script, because nothing in it is interpreted — it is only text,
+drawn. The file lives in a volume and leaves only through the API, after the owner is checked
+against the row that names it; the path never comes from the request, and someone else's answers
+404, the same as one that does not exist.
 
 **An audit trail.** Storing, replacing and removing the token are recorded — with the address the
 request came from, stored and never logged. The record is written in the same transaction as the

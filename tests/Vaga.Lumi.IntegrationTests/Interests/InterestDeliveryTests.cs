@@ -81,6 +81,10 @@ public sealed class InterestDeliveryTests : IAsyncLifetime, IDisposable
         await context.JobInterests
             .IgnoreQueryFilters()
             .ExecuteDeleteAsync(TestContext.Current.CancellationToken);
+        // A tailored resume holds its job by a restrictive key, so it goes first.
+        await context.TailoredResumes
+            .IgnoreQueryFilters()
+            .ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         await context.Jobs.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         await context.ProviderCredentials
             .IgnoreQueryFilters()
@@ -508,6 +512,7 @@ public sealed class InterestDeliveryTests : IAsyncLifetime, IDisposable
         {
             ["ConnectionStrings:Default"] = _connectionString,
             ["DataProtection:KeysDirectory"] = _keys.FullName,
+            ["FileStorage:Root"] = Path.Join(_keys.FullName, "files"),
 
             // Never reached: the primary handler below stands in for the socket. It stays https
             // because the options refuse anything else, the token being in every request's header.

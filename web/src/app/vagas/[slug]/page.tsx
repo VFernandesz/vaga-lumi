@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import { Advert } from "@/app/_components/advert";
 import { JobActions } from "@/app/_components/job-actions";
 import { PipelineNoteForm } from "@/app/_components/pipeline-note-form";
+import { TailoredResumes } from "@/app/_components/tailored-resumes";
 import {
   IMPORTANCES,
   WORK_MODES,
@@ -17,6 +18,7 @@ import {
 import { CONTRACTS, LEVELS, scoreBand } from "@/lib/jobs";
 import { describeEvent, outcomeLabel, stageLabel, type PipelineEvent } from "@/lib/pipeline";
 import { fetchCurrentUser } from "@/lib/session";
+import { fetchTailoredOnServer } from "@/lib/tailoring";
 
 export const metadata = {
   title: "Vaga — Vaga.Lumi",
@@ -235,7 +237,12 @@ async function Detail({ params }: { params: Params }) {
     );
   }
 
-  const result = await fetchJob(slug, { cookieHeader: header });
+  // Side by side: the list is small, and waiting for the job first would only
+  // add its latency to the page's.
+  const [result, tailored] = await Promise.all([
+    fetchJob(slug, { cookieHeader: header }),
+    fetchTailoredOnServer(slug, { cookieHeader: header }),
+  ]);
 
   if (result.kind === "missing") {
     // A slug nobody has is a 404, and only that: a catalogue this page merely
@@ -311,6 +318,14 @@ async function Detail({ params }: { params: Params }) {
           <History events={job.events} />
         </section>
       )}
+
+      <section className="flex flex-col gap-4 rounded-lg border border-slate-200 bg-white p-5">
+        <h2 className="text-sm font-medium text-slate-500">Currículo para esta vaga</h2>
+        <TailoredResumes
+          slug={job.slug}
+          initial={tailored.kind === "list" ? tailored.items : null}
+        />
+      </section>
 
       {job.skills.length === 0 ? null : (
         <section className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-white p-5">

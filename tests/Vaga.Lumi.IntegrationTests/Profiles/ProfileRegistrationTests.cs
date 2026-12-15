@@ -25,6 +25,7 @@ public sealed class ProfileRegistrationTests
             {
                 ["ConnectionStrings:Default"] = "Host=nowhere;Database=nothing",
                 ["DataProtection:KeysDirectory"] = Path.Join(Path.GetTempPath(), "vaga-lumi-tests"),
+                ["FileStorage:Root"] = Path.Join(Path.GetTempPath(), "vaga-lumi-tests", "files"),
             })
             .Build();
 

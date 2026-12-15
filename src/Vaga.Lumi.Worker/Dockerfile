@@ -20,12 +20,23 @@ RUN dotnet publish src/Vaga.Lumi.Worker/Vaga.Lumi.Worker.csproj \
         --no-restore \
         --output /app
 
+# The mount point for the generated PDFs, which this host writes. It exists only so the COPY below
+# can set its owner: the final image is chiseled, with no shell, so mkdir and chown are not
+# available there.
+RUN mkdir -p /files
+
 # Runtime, not aspnet: the worker serves no HTTP and publishes no port.
 # Chiseled: no shell, no package manager, no root. Nothing to pivot to if the app is breached.
 # The minor tag floats on purpose so a rebuild picks up runtime security patches.
 FROM mcr.microsoft.com/dotnet/runtime:10.0-noble-chiseled AS final
 WORKDIR /app
 COPY --from=build /app .
+
+# Docker seeds a fresh named volume from the image of whichever container mounts it first,
+# ownership included. Both hosts mount this one and either may start first, so both images carry
+# the directory owned by the non-root user — or a worker that won the race would leave the volume
+# root-owned and fail to write its first PDF.
+COPY --from=build --chown=$APP_UID:$APP_UID /files /files
 
 # APP_UID is defined by the chiseled base image (non-root).
 USER $APP_UID

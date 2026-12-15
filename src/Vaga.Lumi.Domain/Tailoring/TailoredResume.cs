@@ -1,0 +1,238 @@
+using Vaga.Lumi.Domain.Resumes;
+using Vaga.Lumi.Domain.Skills;
+
+namespace Vaga.Lumi.Domain.Tailoring;
+
+/// <summary>
+/// One tailored résumé for one job: asked for, then generated in the background.
+/// </summary>
+/// <remarks>
+/// <para>
+/// A row per generation, never overwritten. Asking again for the same job makes another row, so
+/// "the PDF I sent them in March" stays answerable after the base résumé, the job's skills or this
+/// code have all changed. That is also why <see cref="BaseVersion"/> is recorded when the request
+/// is made rather than when the worker gets to it: what somebody asked to tailor is the résumé they
+/// were looking at, and base versions never change, so the worker can load exactly that one.
+/// </para>
+/// <para>
+/// The lifecycle is one step long. A row is born <see cref="TailoringStatus.Pending"/> and ends
+/// <see cref="TailoringStatus.Ready"/> or <see cref="TailoringStatus.Failed"/>, once. There is no
+/// retry on the same row: a generation that failed is a fact about that attempt, and asking again
+/// is a new attempt with its own row.
+/// </para>
+/// <para>
+/// Personal in the full sense — <see cref="IUserOwned"/>, so the global query filter and the
+/// write-side ownership check both apply (security rule 3).
+/// </para>
+/// </remarks>
+public sealed class TailoredResume : IUserOwned
+{
+    /// <summary>Long enough for any key the storage writes; a bound on the column.</summary>
+    public const int FileKeyMaxLength = 200;
+
+    private readonly List<SkillKey> _matched = [];
+
+    private TailoredResume()
+    {
+        // EF Core materialises entities through this constructor. Nothing else should.
+    }
+
+    private TailoredResume(
+        Guid id,
+        Guid userId,
+        Guid jobId,
+        int baseVersion,
+        TailoringMethod method,
+        DateTimeOffset at)
+    {
+        Id = id;
+        UserId = userId;
+        JobId = jobId;
+        BaseVersion = baseVersion;
+        Method = method;
+        Status = TailoringStatus.Pending;
+        RequestedAt = at;
+    }
+
+    public Guid Id { get; private set; }
+
+    public Guid UserId { get; private set; }
+
+    public Guid JobId { get; private set; }
+
+    /// <summary>The base résumé version this was tailored from, fixed when it was asked for.</summary>
+    public int BaseVersion { get; private set; }
+
+    public TailoringMethod Method { get; private set; }
+
+    public TailoringStatus Status { get; private set; }
+
+    public DateTimeOffset RequestedAt { get; private set; }
+
+    /// <summary>When it became ready or failed; <see langword="null"/> while it is pending.</summary>
+    public DateTimeOffset? CompletedAt { get; private set; }
+
+    /// <summary>
+    /// The tailored résumé that was printed, kept beside the PDF.
+    /// </summary>
+    /// <remarks>
+    /// Stored rather than recomputed, for the reason the row exists at all: recomputing it later
+    /// would use the job's skills and the rules as they are then, and could produce a document the
+    /// PDF does not show.
+    /// </remarks>
+    public ResumeDocument? Document { get; private set; }
+
+    /// <summary>The job's skills the résumé gave evidence of, in the job's order.</summary>
+    public IReadOnlyList<SkillKey> Matched => _matched;
+
+    public int? KeptBullets { get; private set; }
+
+    public int? DroppedBullets { get; private set; }
+
+    /// <summary>
+    /// Where the PDF is, in the file storage. Chosen by the server, never by a request.
+    /// </summary>
+    public string? FileKey { get; private set; }
+
+    public long? FileSize { get; private set; }
+
+    public TailoringFailure? Failure { get; private set; }
+
+    /// <summary>
+    /// Asks for a tailored résumé, to be generated in the background.
+    /// </summary>
+    /// <exception cref="ArgumentException">
+    /// When there is no owner or no job, or the base version cannot be one.
+    /// </exception>
+    public static TailoredResume Request(
+        Guid userId,
+        Guid jobId,
+        int baseVersion,
+        TailoringMethod method,
+        DateTimeOffset at)
+    {
+        if (userId == Guid.Empty)
+        {
+            throw new ArgumentException("A tailored résumé must belong to a user.", nameof(userId));
+        }
+
+        if (jobId == Guid.Empty)
+        {
+            throw new ArgumentException("A tailored résumé must be for a job.", nameof(jobId));
+        }
+
+        ArgumentOutOfRangeException.ThrowIfLessThan(baseVersion, ResumeVersion.FirstVersion);
+
+        if (!Enum.IsDefined(method))
+        {
+            throw new ArgumentOutOfRangeException(nameof(method), method, "Unknown tailoring method.");
+        }
+
+        // Version 7 from the timestamp, so one person's generations sort in the order they were
+        // asked for — the same choice every other id here makes.
+        return new TailoredResume(Guid.CreateVersion7(at), userId, jobId, baseVersion, method, at);
+    }
+
+    /// <summary>
+    /// Records the generated résumé and where its PDF was written.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">When this generation is not pending.</exception>
+    /// <exception cref="ArgumentException">When the key is blank or too long, or the size is not positive.</exception>
+    public void Complete(TailoredDocument result, string fileKey, long fileSize, DateTimeOffset at)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentException.ThrowIfNullOrWhiteSpace(fileKey);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(fileKey.Length, FileKeyMaxLength, nameof(fileKey));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(fileSize);
+
+        EnsurePending();
+
+        Status = TailoringStatus.Ready;
+        Document = result.Document;
+        _matched.Clear();
+        _matched.AddRange(result.Matched);
+        KeptBullets = result.Kept;
+        DroppedBullets = result.Dropped;
+        FileKey = fileKey;
+        FileSize = fileSize;
+        CompletedAt = at;
+    }
+
+    /// <summary>
+    /// Records that this generation will not produce a PDF, and why.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">When this generation is not pending.</exception>
+    public void Fail(TailoringFailure failure, DateTimeOffset at)
+    {
+        if (!Enum.IsDefined(failure))
+        {
+            throw new ArgumentOutOfRangeException(nameof(failure), failure, "Unknown failure.");
+        }
+
+        EnsurePending();
+
+        Status = TailoringStatus.Failed;
+        Failure = failure;
+        CompletedAt = at;
+    }
+
+    /// <summary>
+    /// Refuses a second ending. A generation that already became ready keeps the PDF it pointed at;
+    /// one that failed stays a record of that attempt.
+    /// </summary>
+    private void EnsurePending()
+    {
+        if (Status != TailoringStatus.Pending)
+        {
+            throw new InvalidOperationException(
+                $"This tailored résumé is already {Status}; it cannot end twice.");
+        }
+    }
+
+    public override string ToString() => $"{Status} tailoring of v{BaseVersion}";
+}
+
+/// <summary>Where a tailored résumé is in its one-step life.</summary>
+public enum TailoringStatus
+{
+    Pending = 1,
+    Ready = 2,
+    Failed = 3,
+}
+
+/// <summary>
+/// How a résumé was tailored.
+/// </summary>
+/// <remarks>
+/// Recorded per row, because the next change adds a model and the two produce different documents
+/// from the same input: a PDF has to say which of them wrote it.
+/// </remarks>
+public enum TailoringMethod
+{
+    /// <summary>By the skill tags alone. See <see cref="ResumeTailor.ByRules"/>.</summary>
+    Rules = 1,
+}
+
+/// <summary>Why a generation ended without a PDF.</summary>
+/// <remarks>
+/// There is no "the job is gone": the row holds a foreign key to the job, and the catalogue never
+/// deletes one, so the state could not be reached and would only be a branch nobody can test.
+/// </remarks>
+public enum TailoringFailure
+{
+    /// <summary>
+    /// The base version it was asked from is not there. A foreign key makes this unreachable today;
+    /// it exists so that a row which somehow lost its version ends, rather than being tried again
+    /// at every poll for ever.
+    /// </summary>
+    BaseResumeMissing = 1,
+
+    /// <summary>
+    /// The PDF could not be drawn. The document was valid, so in practice this is a character the
+    /// embedded font has no glyph for — an emoji, or a script other than Latin, Greek or Cyrillic.
+    /// </summary>
+    RenderFailed = 2,
+
+    /// <summary>The PDF was drawn but could not be written.</summary>
+    StorageFailed = 3,
+}

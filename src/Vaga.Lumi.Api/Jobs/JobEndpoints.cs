@@ -155,7 +155,7 @@ internal static class JobEndpoints
     /// be work done for an answer already known. Anything else that is not a job is a 404,
     /// because "no such job" is the honest answer to a well-formed slug nobody has.
     /// </remarks>
-    private static IResult? TooLong(string slug) =>
+    internal static IResult? TooLong(string slug) =>
         slug.Length <= Job.SlugMaxLength
             ? null
             : Results.ValidationProblem(new Dictionary<string, string[]>

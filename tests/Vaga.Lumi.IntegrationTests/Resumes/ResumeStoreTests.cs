@@ -274,28 +274,36 @@ public sealed class ResumeStoreTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// The unique index on <c>(UserId, Version)</c>, doing what it is there for: two saves that
-    /// both read version 1 as current end in one of them being refused, not in two rows both
-    /// claiming to be version 2.
+    /// The key on <c>(UserId, Version)</c>, doing what it is there for: two saves that both read
+    /// version 1 as current end in one of them being refused, not in two rows both claiming to be
+    /// version 2.
     /// </summary>
+    /// <remarks>
+    /// Two contexts, as two requests would have. In one context EF Core's identity map would refuse
+    /// the second row itself, before the database is asked — which proves nothing about the race.
+    /// </remarks>
     [Fact]
     public async Task Two_SavesRacingForOneNumber_End_InARefusal()
     {
         var user = await SeedUserAsync();
         await SaveAsync(user, Document());
 
-        using var context = CreateContext(user);
-
-        var current = await context.ResumeVersions.SingleAsync(TestContext.Current.CancellationToken);
+        using var first = CreateContext(user);
+        using var second = CreateContext(user);
+        var cancellation = TestContext.Current.CancellationToken;
         var now = _clock.GetUtcNow();
 
-        context.ResumeVersions.Add(current.Next(Edited("name"), now));
-        context.ResumeVersions.Add(current.Next(Edited("summary"), now));
+        var seenByFirst = await first.ResumeVersions.SingleAsync(cancellation);
+        var seenBySecond = await second.ResumeVersions.SingleAsync(cancellation);
 
-        await Assert.ThrowsAsync<DbUpdateException>(
-            () => context.SaveChangesAsync(TestContext.Current.CancellationToken));
+        first.ResumeVersions.Add(seenByFirst.Next(Edited("name"), now));
+        second.ResumeVersions.Add(seenBySecond.Next(Edited("summary"), now));
 
-        Assert.Equal(1, (await ListAsync(user)).Total);
+        await first.SaveChangesAsync(cancellation);
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => second.SaveChangesAsync(cancellation));
+
+        Assert.Equal(2, (await ListAsync(user)).Total);
     }
 
     /// <summary>
