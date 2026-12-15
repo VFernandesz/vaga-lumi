@@ -139,6 +139,13 @@ app.UseSerilogRequestLogging(options =>
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
+// The middleware that enforces the policies registered above. Without it, RequireRateLimiting is
+// metadata nobody reads: the routes accept the tag, every request goes through, and nothing fails —
+// which is how the login limit went unenforced until AuthEndpointsTests.Login_IsRateLimited. After
+// the routing and authentication the host adds on its own, so a policy can read the endpoint it
+// applies to and the signed-in user.
+app.UseRateLimiter();
+
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
