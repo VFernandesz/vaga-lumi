@@ -47,6 +47,35 @@ public sealed class AuthEndpointsTests
     }
 
     /// <summary>
+    /// The login limit is enforced, not only declared: ten a minute from one address, then 429.
+    /// </summary>
+    /// <remarks>
+    /// Declaring a policy and tagging a route with it does nothing without the rate-limiting
+    /// middleware in the pipeline, and nothing fails when it is missing. This test is what tells
+    /// the two apart; before it existed the middleware was missing and the suite was green.
+    /// </remarks>
+    [Fact]
+    public async Task Login_IsRateLimited()
+    {
+        using var factory = new VagaLumiApiFactory(VagaLumiApiFactory.UnreachableDatabase);
+        using var client = CreateClient(factory);
+
+        var statuses = new List<HttpStatusCode>();
+
+        for (var attempt = 0; attempt < 11; attempt++)
+        {
+            using var response = await client.GetAsync(
+                new Uri("/auth/login", UriKind.Relative),
+                TestContext.Current.CancellationToken);
+
+            statuses.Add(response.StatusCode);
+        }
+
+        Assert.All(statuses[..10], status => Assert.Equal(HttpStatusCode.Found, status));
+        Assert.Equal(HttpStatusCode.TooManyRequests, statuses[10]);
+    }
+
+    /// <summary>
     /// The scopes are what the consent screen shows and what the token can do. <c>user:email</c> is
     /// required to read the verified addresses the allow-list is checked against; anything broader
     /// would ask the owner for access this application does not use.
