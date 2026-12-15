@@ -1,0 +1,415 @@
+using Microsoft.EntityFrameworkCore;
+using Vaga.Lumi.Application.Tailoring;
+using Vaga.Lumi.Domain.Catalog;
+using Vaga.Lumi.Domain.Resumes;
+using Vaga.Lumi.Domain.Skills;
+using Vaga.Lumi.Domain.Tailoring;
+using Vaga.Lumi.Domain.Users;
+using Vaga.Lumi.Infrastructure.Persistence;
+using Vaga.Lumi.IntegrationTests.Persistence;
+
+namespace Vaga.Lumi.IntegrationTests.Tailoring;
+
+/// <summary>
+/// Tailored résumés against a real PostgreSQL: the request rules, the worker's two reads, the keys
+/// that tie a row to its job and its base version, and the scoping that keeps one person's
+/// generations out of another's reach (security rule 3).
+/// </summary>
+[Collection(PostgresCollectionDefinition.Name)]
+public sealed class TailoredResumeStoreTests : IAsyncLifetime
+{
+    private readonly DbContextOptions<AppDbContext> _options;
+
+    private readonly FakeTimeProvider _clock = new(new DateTimeOffset(
+        2026, 12, 15, 12, 0, 0, TimeSpan.Zero));
+
+    public TailoredResumeStoreTests(PostgresFixture postgres)
+    {
+        ArgumentNullException.ThrowIfNull(postgres);
+
+        _options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseNpgsql(postgres.ConnectionString)
+            .Options;
+    }
+
+    public async ValueTask InitializeAsync()
+    {
+        using var context = CreateContext(null);
+        await context.Database.MigrateAsync(TestContext.Current.CancellationToken);
+    }
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+    [Fact]
+    public async Task A_Request_IsQueued_AgainstTheCurrentVersion()
+    {
+        var user = await SeedUserAsync();
+        await SaveResumeAsync(user);
+        await SaveResumeAsync(user, "Ana Souza Lima");
+        var slug = await SeedJobAsync();
+
+        var request = await RequestAsync(user, slug);
+
+        Assert.Equal(TailoringRequestOutcome.Queued, request.Outcome);
+        Assert.NotNull(request.Resume);
+        Assert.Equal(2, request.Resume.BaseVersion);
+        Assert.Equal(TailoringStatus.Pending, request.Resume.Status);
+        Assert.Equal(TailoringMethod.Rules, request.Resume.Method);
+        Assert.Equal(user, request.Resume.UserId);
+    }
+
+    [Fact]
+    public async Task A_SecondRequest_WhilePending_GetsTheSameRow()
+    {
+        var user = await SeedUserAsync();
+        await SaveResumeAsync(user);
+        var slug = await SeedJobAsync();
+
+        var first = await RequestAsync(user, slug);
+        var second = await RequestAsync(user, slug);
+
+        Assert.Equal(TailoringRequestOutcome.AlreadyQueued, second.Outcome);
+        Assert.Equal(first.Resume!.Id, second.Resume!.Id);
+        Assert.Single(await ListAsync(user, slug) ?? []);
+    }
+
+    [Fact]
+    public async Task An_UnknownJob_IsNotFound()
+    {
+        var user = await SeedUserAsync();
+        await SaveResumeAsync(user);
+
+        var request = await RequestAsync(user, $"missing-{Guid.NewGuid():N}");
+
+        Assert.Equal(TailoringRequestOutcome.JobNotFound, request.Outcome);
+        Assert.Null(await ListAsync(user, $"missing-{Guid.NewGuid():N}"));
+    }
+
+    [Fact]
+    public async Task Without_ABaseResume_NothingIsQueued()
+    {
+        var user = await SeedUserAsync();
+        var slug = await SeedJobAsync();
+
+        var request = await RequestAsync(user, slug);
+
+        Assert.Equal(TailoringRequestOutcome.NoBaseResume, request.Outcome);
+        Assert.Empty(await ListAsync(user, slug) ?? []);
+    }
+
+    /// <summary>
+    /// The daily limit, counted in the database: once it is spent the answer says when the oldest
+    /// request in the window ages out — and failed requests count, or a document that always fails
+    /// could be retried for ever.
+    /// </summary>
+    [Fact]
+    public async Task The_DailyLimit_Refuses_AndSaysWhenToComeBack()
+    {
+        var user = await SeedUserAsync();
+        await SaveResumeAsync(user);
+        var policy = new TailoringPolicy { DailyLimit = 2 };
+
+        var first = await RequestAsync(user, await SeedJobAsync(), policy);
+        await FailAsync(user, first.Resume!.Id);
+
+        _clock.Advance(TimeSpan.FromHours(1));
+        await RequestAsync(user, await SeedJobAsync(), policy);
+
+        _clock.Advance(TimeSpan.FromHours(1));
+        var refused = await RequestAsync(user, await SeedJobAsync(), policy);
+
+        Assert.Equal(TailoringRequestOutcome.LimitReached, refused.Outcome);
+        Assert.Equal(first.Resume.RequestedAt + TailoringPolicy.Window, refused.RetryAt);
+
+        _clock.Advance(TimeSpan.FromHours(22) + TimeSpan.FromSeconds(1));
+
+        var later = await RequestAsync(user, await SeedJobAsync(), policy);
+
+        Assert.Equal(TailoringRequestOutcome.Queued, later.Outcome);
+    }
+
+    [Fact]
+    public async Task The_List_IsNewestFirst_AndOnlyForThatJob()
+    {
+        var user = await SeedUserAsync();
+        await SaveResumeAsync(user);
+        var slug = await SeedJobAsync();
+        var other = await SeedJobAsync();
+
+        var older = await RequestAsync(user, slug);
+        await FailAsync(user, older.Resume!.Id);
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        var newer = await RequestAsync(user, slug);
+        await RequestAsync(user, other);
+
+        var rows = await ListAsync(user, slug);
+
+        Assert.NotNull(rows);
+        Assert.Equal([newer.Resume!.Id, older.Resume.Id], rows.Select(row => row.Id));
+    }
+
+    /// <summary>
+    /// Security rule 3. Another person's generation is invisible by id and by job, and their
+    /// requests neither dedupe with nor count against this person's.
+    /// </summary>
+    [Fact]
+    public async Task One_User_CannotSee_OrSpend_Another_Users_Generations()
+    {
+        var alice = await SeedUserAsync();
+        var bob = await SeedUserAsync();
+        await SaveResumeAsync(alice);
+        await SaveResumeAsync(bob);
+        var slug = await SeedJobAsync();
+        var policy = new TailoringPolicy { DailyLimit = 1 };
+
+        var hers = await RequestAsync(alice, slug, policy);
+        var his = await RequestAsync(bob, slug, policy);
+
+        Assert.Equal(TailoringRequestOutcome.Queued, his.Outcome);
+        Assert.NotEqual(hers.Resume!.Id, his.Resume!.Id);
+
+        Assert.Null(await GetAsync(bob, hers.Resume.Id));
+        Assert.Equal([his.Resume.Id], (await ListAsync(bob, slug))!.Select(row => row.Id));
+    }
+
+    /// <summary>
+    /// The worker's backlog: this person's pending rows only, oldest first, each with the job's
+    /// skills to tailor against.
+    /// </summary>
+    [Fact]
+    public async Task The_Backlog_Lists_ThisUsersPendingRows_WithTheJobsSkills()
+    {
+        var alice = await SeedUserAsync();
+        var bob = await SeedUserAsync();
+        await SaveResumeAsync(alice);
+        await SaveResumeAsync(bob);
+        var slug = await SeedJobAsync(["C#", "PostgreSQL"]);
+
+        var done = await RequestAsync(alice, await SeedJobAsync());
+        await FailAsync(alice, done.Resume!.Id);
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        var pending = await RequestAsync(alice, slug);
+        await RequestAsync(bob, slug);
+
+        using var context = CreateContext(alice);
+        var backlog = await new TailoringBacklog(context)
+            .ListPendingAsync(10, TestContext.Current.CancellationToken);
+
+        var row = Assert.Single(backlog);
+        Assert.Equal(pending.Resume!.Id, row.Row.Id);
+        Assert.Equal([SkillKey.From("C#"), SkillKey.From("PostgreSQL")], row.JobSkills);
+    }
+
+    /// <summary>
+    /// The one cross-user read: who has something pending, as ids and nothing else, in a stable
+    /// order.
+    /// </summary>
+    [Fact]
+    public async Task The_Targets_Are_TheUsersWithPendingRows()
+    {
+        var alice = await SeedUserAsync();
+        var bob = await SeedUserAsync();
+        var carol = await SeedUserAsync();
+        await SaveResumeAsync(alice);
+        await SaveResumeAsync(bob);
+        await SaveResumeAsync(carol);
+        var slug = await SeedJobAsync();
+
+        await RequestAsync(alice, slug);
+        await RequestAsync(bob, slug);
+        var carols = await RequestAsync(carol, slug);
+        await FailAsync(carol, carols.Resume!.Id);
+
+        using var context = CreateContext(null);
+        var targets = await new TailoringTargets(context)
+            .ListUserIdsWithPendingAsync(TestContext.Current.CancellationToken);
+
+        Assert.Contains(alice, targets);
+        Assert.Contains(bob, targets);
+        Assert.DoesNotContain(carol, targets);
+        Assert.Equal(targets.Order(), targets);
+    }
+
+    /// <summary>
+    /// The row names its base as (user, version), and the database holds it to that: a row cannot
+    /// point at a version that does not exist, and a version a row points at cannot be removed.
+    /// </summary>
+    [Fact]
+    public async Task The_BaseVersion_IsHeldBy_AForeignKey()
+    {
+        var user = await SeedUserAsync();
+        await SaveResumeAsync(user);
+        var slug = await SeedJobAsync();
+        var queued = await RequestAsync(user, slug);
+        var cancellation = TestContext.Current.CancellationToken;
+
+        using (var context = CreateContext(user))
+        {
+            var jobId = await context.Jobs.Where(job => job.Slug == slug).Select(job => job.Id)
+                .SingleAsync(cancellation);
+
+            context.TailoredResumes.Add(TailoredResume.Request(
+                user, jobId, baseVersion: 9, TailoringMethod.Rules, _clock.GetUtcNow()));
+
+            await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync(cancellation));
+        }
+
+        using (var context = CreateContext(user))
+        {
+            var version = await context.ResumeVersions.SingleAsync(cancellation);
+            context.ResumeVersions.Remove(version);
+
+            await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync(cancellation));
+        }
+
+        Assert.NotNull(await GetAsync(user, queued.Resume!.Id));
+    }
+
+    /// <summary>
+    /// A ready row round-trips whole: the tailored document in its <c>jsonb</c> column through the
+    /// same mapping the base résumé uses, and the matched skills as keys.
+    /// </summary>
+    [Fact]
+    public async Task A_ReadyRow_RoundTrips_TheDocument_AndTheMatchedSkills()
+    {
+        var user = await SeedUserAsync();
+        var resume = await SaveResumeAsync(user);
+        var slug = await SeedJobAsync(["postgres"]);
+        var queued = await RequestAsync(user, slug);
+        var cancellation = TestContext.Current.CancellationToken;
+
+        var tailored = ResumeTailor.ByRules(resume.Document, [SkillKey.From("postgres")]);
+
+        using (var context = CreateContext(user))
+        {
+            var row = await context.TailoredResumes.SingleAsync(
+                found => found.Id == queued.Resume!.Id,
+                cancellation);
+
+            row.Complete(tailored, TailoredFileKey.For(row.Id), 1234, _clock.GetUtcNow());
+            await context.SaveChangesAsync(cancellation);
+        }
+
+        var stored = await GetAsync(user, queued.Resume!.Id);
+
+        Assert.NotNull(stored);
+        Assert.Equal(TailoringStatus.Ready, stored.Status);
+        Assert.Equal(tailored.Document, stored.Document);
+        Assert.Equal([SkillKey.From("postgres")], stored.Matched);
+        Assert.Equal(tailored.Kept, stored.KeptBullets);
+        Assert.Equal(tailored.Dropped, stored.DroppedBullets);
+        Assert.Equal(TailoredFileKey.For(stored.Id), stored.FileKey);
+        Assert.Equal(1234, stored.FileSize);
+    }
+
+    private async Task<TailoringRequest> RequestAsync(
+        Guid user,
+        string slug,
+        TailoringPolicy? policy = null)
+    {
+        using var context = CreateContext(user);
+
+        return await new TailoredResumeStore(
+                context,
+                new TestCurrentUser { Id = user },
+                policy ?? new TailoringPolicy(),
+                _clock)
+            .RequestAsync(slug, TestContext.Current.CancellationToken);
+    }
+
+    private async Task<IReadOnlyList<TailoredResume>?> ListAsync(Guid user, string slug)
+    {
+        using var context = CreateContext(user);
+
+        return await new TailoredResumeStore(
+                context,
+                new TestCurrentUser { Id = user },
+                new TailoringPolicy(),
+                _clock)
+            .ListForJobAsync(slug, 20, TestContext.Current.CancellationToken);
+    }
+
+    private async Task<TailoredResume?> GetAsync(Guid user, Guid id)
+    {
+        using var context = CreateContext(user);
+
+        return await new TailoredResumeStore(
+                context,
+                new TestCurrentUser { Id = user },
+                new TailoringPolicy(),
+                _clock)
+            .GetAsync(id, TestContext.Current.CancellationToken);
+    }
+
+    private async Task FailAsync(Guid user, Guid id)
+    {
+        using var context = CreateContext(user);
+
+        var row = await context.TailoredResumes.SingleAsync(
+            found => found.Id == id,
+            TestContext.Current.CancellationToken);
+
+        row.Fail(TailoringFailure.RenderFailed, _clock.GetUtcNow());
+
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    private async Task<ResumeVersion> SaveResumeAsync(Guid user, string name = "Ana Souza")
+    {
+        using var context = CreateContext(user);
+
+        var saved = await new ResumeStore(context, new TestCurrentUser { Id = user }, _clock)
+            .SaveAsync(Document(name), TestContext.Current.CancellationToken);
+
+        return saved.Version;
+    }
+
+    private async Task<string> SeedJobAsync(IReadOnlyList<string>? skills = null)
+    {
+        var slug = $"job-{Guid.NewGuid():N}";
+
+        using var context = CreateContext(null);
+
+        context.Jobs.Add(Job.FromCatalog(
+            new CatalogJob { Slug = slug, Title = $"Job {slug}", Skills = skills ?? [] },
+            _clock.GetUtcNow()));
+
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        return slug;
+    }
+
+    private async Task<Guid> SeedUserAsync()
+    {
+        var suffix = Guid.NewGuid().ToString("N");
+        var user = User.Register($"owner-{suffix}@example.com", $"gh-{suffix}", _clock.GetUtcNow());
+
+        using var context = CreateContext(null);
+        context.Users.Add(user);
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        return user.Id;
+    }
+
+    private AppDbContext CreateContext(Guid? currentUserId) =>
+        new(_options, new TestCurrentUser { Id = currentUserId });
+
+    private static ResumeDocument Document(string name) =>
+        ResumeDocument.Create(
+            ResumeHeader.Create(name, headline: "Backend developer", location: "Rio de Janeiro"),
+            "Backend em .NET",
+            [
+                ResumeExperience.Create(
+                    "Acme",
+                    "Desenvolvedora",
+                    YearMonth.Of(2024, 3),
+                    end: null,
+                    [
+                        ResumeBullet.Create("Migrei o monólito", ["postgres"]),
+                        ResumeBullet.Create("Escrevi o front", ["react"]),
+                        ResumeBullet.Create("Subi a cobertura"),
+                    ]),
+            ],
+            [],
+            [ResumeSkill.Create("postgres"), ResumeSkill.Create("react")]);
+}

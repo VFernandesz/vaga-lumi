@@ -75,8 +75,9 @@ funcionalidades acima, não. O [`docs/PLAN.md`](docs/PLAN.md) acompanha as seis 
 | Quadro por etapa, com histórico de mudanças e notas | pronto |
 | Levar a etapa para a Rebase, pelo mesmo *outbox* | pronto |
 | Currículo base estruturado e versionado | pronto |
-| Currículo adaptado por vaga, validado por esquema, em PDF | a fazer |
-| *Rate limit* e teto de custo na geração | a fazer |
+| Currículo adaptado por vaga, por regras, em PDF | pronto |
+| *Rate limit* na geração: rajada por usuário e limite diário | pronto |
+| Currículo adaptado por LLM, validado por esquema, com teto de custo | a fazer |
 
 As fases 0, 1 e 2 estão completas: dá para entrar, guardar o token, e o catálogo de vagas se
 atualiza sozinho duas vezes ao dia, isolado por usuário. A Fase 3 está em andamento — o perfil de
@@ -108,8 +109,17 @@ vai permitir escolher quais linhas entram no currículo de cada vaga — inclusi
 Cada alteração vira uma versão nova e uma versão nunca muda: salvar sem editar nada não cria versão
 nenhuma, a versão de ontem continua lá para ser lida, e mais à frente é ela que vai dizer de onde
 saiu cada PDF. As datas são mês e ano, sem dia, porque é assim que se escreve currículo — fim em
-branco quer dizer que você ainda está lá. O currículo adaptado por vaga, em PDF, é o que falta para
-fechar a fase.
+branco quer dizer que você ainda está lá.
+
+E dele já sai o currículo adaptado por vaga, em PDF. Na página da vaga, um botão pede; o worker
+gera em segundo plano e a tela acompanha até o arquivo ficar pronto para baixar. Por enquanto é o
+modo por regras, sem LLM: as linhas que comprovam skills da vaga sobem, as que falam só de outras
+saem, e nada é reescrito — nenhuma experiência some e nenhuma frase é inventada. Cada geração fica
+guardada com a versão do currículo de onde saiu, então "o que eu mandei para eles em março"
+continua respondível. O PDF só é servido para quem o pediu, e há um limite por dia que diz quando
+dá para pedir de novo. Emoji no currículo ainda não sai no PDF: a fonte não tem, e a geração falha
+dizendo isso em vez de imprimir um quadradinho. O modo com LLM, que reescreve as linhas dentro de
+um esquema e com teto de custo, é o que falta para fechar a fase.
 
 ## Como é construído
 
@@ -214,6 +224,12 @@ quem chama. A tela diz se há token guardado e quando ele funcionou pela última
 que ela recebe: nem o token, nem um prefixo dele. As chaves ficam num volume, não na imagem nem no
 banco. O que isso protege, dito sem exagero: um dump do banco ou um backup vazado, não uma máquina
 já comprometida.
+
+**O PDF do currículo.** Gerado em C# com QuestPDF, sem navegador por trás: nada num currículo
+consegue fazer o servidor buscar uma URL ou rodar um script, porque nada ali é interpretado — só
+texto desenhado. O arquivo fica num volume e só sai pela API, depois de conferir o dono pela linha
+que o nomeia; o caminho nunca vem da requisição, e o de outra pessoa responde 404, igual a um que
+não existe.
 
 **Trilha de auditoria.** Guardar, trocar e remover o token ficam registrados — com o endereço de
 onde veio a requisição, gravado e nunca logado. O registro entra na mesma transação da mudança, de

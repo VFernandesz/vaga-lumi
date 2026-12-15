@@ -41,6 +41,10 @@ public sealed class JobCatalogStoreTests : IAsyncLifetime
         // having its own owner the way the personal tables can. Emptying it first is what lets the
         // assertions below say "the table holds exactly this". Safe because the classes sharing
         // this container run one at a time.
+        // A tailored resume holds its job by a restrictive key, so it goes first.
+        await context.TailoredResumes
+            .IgnoreQueryFilters()
+            .ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         await context.Jobs.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
     }
 

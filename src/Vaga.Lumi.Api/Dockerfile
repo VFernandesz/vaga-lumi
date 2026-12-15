@@ -23,7 +23,8 @@ RUN dotnet publish src/Vaga.Lumi.Api/Vaga.Lumi.Api.csproj \
 # An empty directory to carry into the final image as the mount point for the Data Protection
 # key ring. It exists only so the COPY below can set its owner: the final image is chiseled, with
 # no shell, so mkdir and chown are not available there.
-RUN mkdir -p /keys
+# /files is the same for the generated PDFs, which this host serves.
+RUN mkdir -p /keys /files
 
 # Chiseled: no shell, no package manager, no root. Nothing to pivot to if the app is breached.
 # The minor tag floats on purpose so a rebuild picks up runtime security patches.
@@ -35,6 +36,7 @@ COPY --from=build /app .
 # included. Without this the volume would be created root-owned, and the non-root process would
 # fail to write its first key — at the moment the first user saves a token, not at start-up.
 COPY --from=build --chown=$APP_UID:$APP_UID /keys /keys
+COPY --from=build --chown=$APP_UID:$APP_UID /files /files
 
 # APP_UID is defined by the chiseled base image (non-root).
 USER $APP_UID

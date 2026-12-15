@@ -61,7 +61,7 @@ O `slug` da Rebase é a chave natural de cada vaga; todo dado pessoal pertence a
 | `JobInterest` | Id, UserId, JobId, Stage, StageSince, Outcome, TrackedAt, Hidden, HiddenAt, estado da entrega | A decisão sobre uma vaga: a etapa do pipeline e a ocultação. Acompanhar é ter etapa |
 | `JobInterestEvent` | Id, UserId, JobInterestId, Kind, FromStage, ToStage, Outcome, Note, OccurredAt, RecordedAt | Histórico do processo: mudanças de etapa e notas. Só cresce, e sobrevive a sair da lista |
 | `ExternalJob` | Id, UserId, Url, Title, Company, DescriptionMd, RebaseExternalId | Vagas de LinkedIn, Indeed etc., espelhadas em `/eu/externas` |
-| `TailoredResume` | Id, ApplicationId, ResumeVersion, PdfObjectKey, PromptVersion, CreatedAt | PDF guardado fora do banco, em volume local por enquanto |
+| `TailoredResume` | Id, UserId, JobId, BaseVersion, Method, Status, Document, Matched, FileKey, RequestedAt, CompletedAt, Failure | Uma linha por geração, nunca sobrescrita. Guarda o documento que virou PDF; o PDF fica fora do banco, num volume local por enquanto ([adr/0025](adr/0025-tailored-resume-by-rules.md)) |
 | `SyncRun` | Id, StartedAt, FinishedAt, Created, Updated, Closed, Error | Auditoria e observabilidade da sincronização |
 | `AuditLog` | Id, UserId, Action, TargetId, Ip, At | Ações sensíveis: login, troca de token, exportação |
 
@@ -230,8 +230,9 @@ A API é versionada em `/api/v1`, publica o OpenAPI e exige sessão em todas as 
 | `POST /external-jobs` | Vaga externa por link | Só aceita `https`; o servidor não baixa a URL |
 | `GET /profile`, `PUT /profile` | Skills e preferências | Recalcula `JobMatch` em segundo plano |
 | `GET /resumes`, `POST /resumes` | Currículo base versionado | Limite de tamanho |
-| `POST /applications/{id}/tailored-resume` | Gera currículo adaptado | Rate limit forte e teto de custo |
-| `GET /tailored-resumes/{id}/download` | Baixa o PDF | Servido pela API depois de conferir o dono |
+| `POST /jobs/{slug}/tailored-resumes` | Pede um currículo adaptado; o worker gera o PDF | 202 com a linha a acompanhar, 200 se já houver um pendente; antiforgery, rajada por usuário e limite diário com `Retry-After`. O teto de custo entra com o modo LLM |
+| `GET /jobs/{slug}/tailored-resumes`, `GET /tailored-resumes/{id}` | Acompanha as gerações | Lista limitada; de outra pessoa é 404 |
+| `GET /tailored-resumes/{id}/pdf` | Baixa o PDF | Servido pela API depois de conferir o dono, como anexo e sem cache compartilhado |
 | `POST /admin/sync` | Força uma sincronização | Só o papel `Admin` |
 | `DELETE /me` | Exclui conta e dados | Confirmação explícita; apaga os PDFs |
 
@@ -331,8 +332,9 @@ Seis fases em sequência; cada uma termina com algo demonstrável e com os contr
 - [x] Levar a etapa para a Rebase (`PUT`/`DELETE /eu/vagas/{slug}`), pelo mesmo *outbox* da ocultação; `encerrada` também oculta a vaga lá, e a passada desoculta de volta quando a ocultação não foi decisão daqui
 - [ ] Levar o histórico para a Rebase: nota é evento, não estado, e pede fila por evento com dedupe próprio
 - [x] Currículo base estruturado e versionado: cada edição é uma versão imutável, salvar sem mudar nada não cria versão
-- [ ] Geração do currículo adaptado (saída validada por esquema) e PDF com QuestPDF
-- [ ] Rate limit e teto de custo na geração
+- [x] Currículo adaptado por regras (`Llm__Provider=None`): seleciona e reordena linhas pelas skills da vaga, sem reescrever; PDF com QuestPDF, gerado pelo worker e guardado atrás de `IFileStorage` ([adr/0025](adr/0025-tailored-resume-by-rules.md))
+- [x] Rate limit na geração: rajada por usuário na rota e limite diário contado no banco
+- [ ] Currículo adaptado por LLM: saída validada por esquema antes do PDF, e teto de custo
 
 **Fase 5 — Vitrine** (pronta quando qualquer pessoa sobe a demonstração com um comando)
 

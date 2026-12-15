@@ -43,6 +43,10 @@ public sealed class PipelineEndpointsTests : IAsyncLifetime
         await context.JobInterests
             .IgnoreQueryFilters()
             .ExecuteDeleteAsync(TestContext.Current.CancellationToken);
+        // A tailored resume holds its job by a restrictive key, so it goes first.
+        await context.TailoredResumes
+            .IgnoreQueryFilters()
+            .ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         await context.Jobs.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
     }
 

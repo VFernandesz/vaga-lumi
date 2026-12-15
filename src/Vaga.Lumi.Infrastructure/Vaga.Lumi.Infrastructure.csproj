@@ -5,6 +5,8 @@
     <!-- Parses the advert Markdown for the sanitiser. See docs/adr/0013. -->
     <PackageReference Include="Markdig" />
     <PackageReference Include="Microsoft.Extensions.Http" />
+    <!-- Renders the tailored résumé to PDF. See docs/adr/0025. -->
+    <PackageReference Include="QuestPDF" />
     <!--
       BackgroundService for the scheduled sync, and ValidateOnStart for its options. Already here
       transitively through Serilog.Extensions.Hosting; declared because this assembly names the

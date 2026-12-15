@@ -302,6 +302,7 @@ public sealed class MarkdownSanitizerTests
                 // and hands it to Npgsql, which connects on first use and is not used here.
                 ["ConnectionStrings:Default"] = "Host=nowhere;Database=nothing",
                 ["DataProtection:KeysDirectory"] = Path.Join(Path.GetTempPath(), "vaga-lumi-tests"),
+                ["FileStorage:Root"] = Path.Join(Path.GetTempPath(), "vaga-lumi-tests", "files"),
             })
             .Build();
 

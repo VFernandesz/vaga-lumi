@@ -470,10 +470,76 @@ namespace Vaga.Lumi.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UserId", "Version")
-                        .IsUnique();
-
                     b.ToTable("ResumeVersions");
+                });
+
+            modelBuilder.Entity("Vaga.Lumi.Domain.Tailoring.TailoredResume", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("BaseVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("DroppedBullets")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Failure")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("FileKey")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<long?>("FileSize")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("KeptBullets")
+                        .HasColumnType("integer");
+
+                    b.PrimitiveCollection<string[]>("Matched")
+                        .IsRequired()
+                        .HasColumnType("character varying(80)[]");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTimeOffset>("RequestedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JobId");
+
+                    b.HasIndex("RequestedAt")
+                        .HasDatabaseName("IX_TailoredResumes_Pending")
+                        .HasFilter("\"Status\" = 'Pending'");
+
+                    b.HasIndex("UserId", "BaseVersion");
+
+                    b.HasIndex("UserId", "RequestedAt");
+
+                    b.HasIndex("UserId", "JobId", "RequestedAt");
+
+                    b.ToTable("TailoredResumes");
                 });
 
             modelBuilder.Entity("Vaga.Lumi.Domain.Users.User", b =>
@@ -854,6 +920,189 @@ namespace Vaga.Lumi.Infrastructure.Persistence.Migrations
 
                     b.Navigation("Document")
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Vaga.Lumi.Domain.Tailoring.TailoredResume", b =>
+                {
+                    b.HasOne("Vaga.Lumi.Domain.Catalog.Job", null)
+                        .WithMany()
+                        .HasForeignKey("JobId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Vaga.Lumi.Domain.Resumes.ResumeVersion", null)
+                        .WithMany()
+                        .HasForeignKey("UserId", "BaseVersion")
+                        .HasPrincipalKey("UserId", "Version")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.OwnsOne("Vaga.Lumi.Domain.Resumes.ResumeDocument", "Document", b1 =>
+                        {
+                            b1.Property<Guid>("TailoredResumeId");
+
+                            b1.Property<string>("Summary")
+                                .HasMaxLength(1200);
+
+                            b1.HasKey("TailoredResumeId");
+
+                            b1.ToTable("TailoredResumes");
+
+                            b1
+                                .ToJson("Document")
+                                .HasColumnType("jsonb");
+
+                            b1.WithOwner()
+                                .HasForeignKey("TailoredResumeId");
+
+                            b1.OwnsMany("Vaga.Lumi.Domain.Resumes.ResumeEducation", "Education", b2 =>
+                                {
+                                    b2.Property<Guid>("ResumeDocumentTailoredResumeId");
+
+                                    b2.Property<int>("__synthesizedOrdinal")
+                                        .ValueGeneratedOnAdd();
+
+                                    b2.Property<string>("Course")
+                                        .IsRequired()
+                                        .HasMaxLength(160);
+
+                                    b2.Property<string>("End")
+                                        .HasMaxLength(7);
+
+                                    b2.Property<string>("Institution")
+                                        .IsRequired()
+                                        .HasMaxLength(160);
+
+                                    b2.Property<string>("Start")
+                                        .IsRequired()
+                                        .HasMaxLength(7);
+
+                                    b2.HasKey("ResumeDocumentTailoredResumeId", "__synthesizedOrdinal");
+
+                                    b2.ToTable("TailoredResumes");
+
+                                    b2.WithOwner()
+                                        .HasForeignKey("ResumeDocumentTailoredResumeId");
+                                });
+
+                            b1.OwnsMany("Vaga.Lumi.Domain.Resumes.ResumeExperience", "Experience", b2 =>
+                                {
+                                    b2.Property<Guid>("ResumeDocumentTailoredResumeId");
+
+                                    b2.Property<int>("__synthesizedOrdinal")
+                                        .ValueGeneratedOnAdd();
+
+                                    b2.Property<string>("Company")
+                                        .IsRequired()
+                                        .HasMaxLength(120);
+
+                                    b2.Property<string>("End")
+                                        .HasMaxLength(7);
+
+                                    b2.Property<string>("Role")
+                                        .IsRequired()
+                                        .HasMaxLength(120);
+
+                                    b2.Property<string>("Start")
+                                        .IsRequired()
+                                        .HasMaxLength(7);
+
+                                    b2.HasKey("ResumeDocumentTailoredResumeId", "__synthesizedOrdinal");
+
+                                    b2.ToTable("TailoredResumes");
+
+                                    b2.WithOwner()
+                                        .HasForeignKey("ResumeDocumentTailoredResumeId");
+
+                                    b2.OwnsMany("Vaga.Lumi.Domain.Resumes.ResumeBullet", "Bullets", b3 =>
+                                        {
+                                            b3.Property<Guid>("ResumeExperienceResumeDocumentTailoredResumeId");
+
+                                            b3.Property<int>("ResumeExperience__synthesizedOrdinal");
+
+                                            b3.Property<int>("__synthesizedOrdinal")
+                                                .ValueGeneratedOnAdd();
+
+                                            b3.PrimitiveCollection<string>("Skills")
+                                                .IsRequired();
+
+                                            b3.Property<string>("Text")
+                                                .IsRequired()
+                                                .HasMaxLength(400);
+
+                                            b3.HasKey("ResumeExperienceResumeDocumentTailoredResumeId", "ResumeExperience__synthesizedOrdinal", "__synthesizedOrdinal");
+
+                                            b3.ToTable("TailoredResumes");
+
+                                            b3.WithOwner()
+                                                .HasForeignKey("ResumeExperienceResumeDocumentTailoredResumeId", "ResumeExperience__synthesizedOrdinal");
+                                        });
+
+                                    b2.Navigation("Bullets");
+                                });
+
+                            b1.OwnsOne("Vaga.Lumi.Domain.Resumes.ResumeHeader", "Header", b2 =>
+                                {
+                                    b2.Property<Guid>("ResumeDocumentTailoredResumeId");
+
+                                    b2.Property<string>("Email")
+                                        .HasMaxLength(254);
+
+                                    b2.Property<string>("FullName")
+                                        .IsRequired()
+                                        .HasMaxLength(120);
+
+                                    b2.Property<string>("Headline")
+                                        .HasMaxLength(160);
+
+                                    b2.Property<string>("Location")
+                                        .HasMaxLength(120);
+
+                                    b2.Property<string>("Phone")
+                                        .HasMaxLength(40);
+
+                                    b2.HasKey("ResumeDocumentTailoredResumeId");
+
+                                    b2.ToTable("TailoredResumes");
+
+                                    b2.WithOwner()
+                                        .HasForeignKey("ResumeDocumentTailoredResumeId");
+                                });
+
+                            b1.OwnsMany("Vaga.Lumi.Domain.Resumes.ResumeSkill", "Skills", b2 =>
+                                {
+                                    b2.Property<Guid>("ResumeDocumentTailoredResumeId");
+
+                                    b2.Property<int>("__synthesizedOrdinal")
+                                        .ValueGeneratedOnAdd();
+
+                                    b2.Property<string>("DisplayName")
+                                        .IsRequired()
+                                        .HasMaxLength(80);
+
+                                    b2.Property<string>("Key")
+                                        .IsRequired()
+                                        .HasMaxLength(80);
+
+                                    b2.HasKey("ResumeDocumentTailoredResumeId", "__synthesizedOrdinal");
+
+                                    b2.ToTable("TailoredResumes");
+
+                                    b2.WithOwner()
+                                        .HasForeignKey("ResumeDocumentTailoredResumeId");
+                                });
+
+                            b1.Navigation("Education");
+
+                            b1.Navigation("Experience");
+
+                            b1.Navigation("Header")
+                                .IsRequired();
+
+                            b1.Navigation("Skills");
+                        });
+
+                    b.Navigation("Document");
                 });
 
             modelBuilder.Entity("Vaga.Lumi.Domain.Users.UserSession", b =>
