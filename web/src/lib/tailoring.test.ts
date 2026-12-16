@@ -21,6 +21,7 @@ import {
 const READY: TailoredResume = {
   id: "0193b1e2-0000-7000-8000-000000000001",
   status: "Ready",
+  method: "Rules",
   baseVersion: 3,
   requestedAt: "2026-12-15T12:00:00+00:00",
   completedAt: "2026-12-15T12:00:02+00:00",
@@ -29,6 +30,16 @@ const READY: TailoredResume = {
   droppedBullets: 2,
   fileSize: 32036,
   failure: null,
+  model: null,
+  rewrittenBullets: null,
+};
+
+const REWORDED: TailoredResume = {
+  ...READY,
+  id: "0193b1e2-0000-7000-8000-000000000003",
+  method: "Llm",
+  model: "llama3.1:8b",
+  rewrittenBullets: 3,
 };
 
 const PENDING: TailoredResume = {
@@ -60,7 +71,13 @@ describe("paths", () => {
 
 describe("readTailored", () => {
   it("reads a row the API sends", () => {
-    expect(readTailored({ ...READY, method: "Rules" })).toEqual(READY);
+    expect(readTailored(READY)).toEqual(READY);
+    expect(readTailored(REWORDED)).toEqual(REWORDED);
+  });
+
+  it("refuses a method it does not know, rather than labelling it as one it does", () => {
+    expect(readTailored({ ...READY, method: "Magic" })).toBe("unreadable");
+    expect(readTailored({ ...READY, method: undefined })).toBe("unreadable");
   });
 
   it("refuses a status it does not know, rather than drawing it as something else", () => {
@@ -84,12 +101,20 @@ describe("readTailored", () => {
 
 describe("readTailoredList", () => {
   it("reads the list", () => {
-    expect(readTailoredList({ items: [READY, PENDING] })).toEqual([READY, PENDING]);
+    expect(readTailoredList({ items: [READY, PENDING], llmAvailable: true })).toEqual({
+      items: [READY, PENDING],
+      llmAvailable: true,
+    });
   });
 
   it("refuses the whole list when one row is unreadable", () => {
-    expect(readTailoredList({ items: [READY, { id: "x" }] })).toBe("unreadable");
-    expect(readTailoredList({})).toBe("unreadable");
+    expect(readTailoredList({ items: [READY, { id: "x" }], llmAvailable: false })).toBe("unreadable");
+    expect(readTailoredList({ llmAvailable: false })).toBe("unreadable");
+  });
+
+  it("refuses a list that does not say whether a model is available", () => {
+    expect(readTailoredList({ items: [READY] })).toBe("unreadable");
+    expect(readTailoredList({ items: [READY], llmAvailable: "yes" })).toBe("unreadable");
   });
 });
 
@@ -103,11 +128,12 @@ describe("hasPending", () => {
 
 describe("fetchTailored", () => {
   it("returns the list", async () => {
-    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ items: [READY] }), { status: 200 }));
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ items: [READY], llmAvailable: false }), { status: 200 }));
 
     await expect(fetchTailored("backend-dev", fetchImpl as unknown as typeof fetch)).resolves.toEqual({
       kind: "list",
       items: [READY],
+      llmAvailable: false,
     });
   });
 
@@ -123,7 +149,7 @@ describe("fetchTailored", () => {
 describe("fetchTailoredOnServer", () => {
   it("asks the API directly, carrying the session cookie", async () => {
     const fetchImpl = vi.fn<(url: URL, init?: RequestInit) => Promise<Response>>(
-      async () => new Response(JSON.stringify({ items: [READY] }), { status: 200 }),
+      async () => new Response(JSON.stringify({ items: [READY], llmAvailable: false }), { status: 200 }),
     );
 
     const result = await fetchTailoredOnServer("backend dev", {
@@ -132,7 +158,7 @@ describe("fetchTailoredOnServer", () => {
       baseUrl: "http://api:8080",
     });
 
-    expect(result).toEqual({ kind: "list", items: [READY] });
+    expect(result).toEqual({ kind: "list", items: [READY], llmAvailable: false });
 
     const [url, init] = fetchImpl.mock.calls[0];
     expect(url.toString()).toBe("http://api:8080/jobs/backend%20dev/tailored-resumes");
@@ -166,7 +192,7 @@ describe("requestTailored", () => {
   it("posts with the antiforgery header and returns the row to watch", async () => {
     const fetchImpl = fetchWith(PENDING);
 
-    const result = await requestTailored("backend-dev", fetchImpl as unknown as typeof fetch);
+    const result = await requestTailored("backend-dev", "rules", fetchImpl as unknown as typeof fetch);
 
     expect(result).toEqual({ kind: "queued", row: PENDING });
 
@@ -174,11 +200,45 @@ describe("requestTailored", () => {
     expect(url).toBe("/api/jobs/backend-dev/tailored-resumes");
     expect(init?.method).toBe("POST");
     expect((init?.headers as Record<string, string>)[CSRF_HEADER]).toBe("a-real-token");
+    expect((init?.headers as Record<string, string>)["content-type"]).toBe("application/json");
+    expect(JSON.parse(init?.body as string)).toEqual({ method: "rules" });
+  });
+
+  it("names the model method in the body", async () => {
+    const fetchImpl = fetchWith(PENDING);
+
+    await requestTailored("backend-dev", "llm", fetchImpl as unknown as typeof fetch);
+
+    expect(JSON.parse(fetchImpl.mock.calls[1][1]?.body as string)).toEqual({ method: "llm" });
+  });
+
+  it("tells a server with no model apart from a missing résumé, both being 409", async () => {
+    const result = await requestTailored(
+      "backend-dev",
+      "llm",
+      fetchWith({ title: "No model is configured on this server." }, { status: 409 }) as unknown as typeof fetch,
+    );
+
+    expect(result).toEqual({ kind: "failed", reason: "notConfigured", retryAfterSeconds: null });
+  });
+
+  it("tells the AI budget apart from the daily limit, both being 429", async () => {
+    const result = await requestTailored(
+      "backend-dev",
+      "llm",
+      fetchWith(
+        { title: "You have reached today's AI budget." },
+        { status: 429, headers: { "Retry-After": "600" } },
+      ) as unknown as typeof fetch,
+    );
+
+    expect(result).toEqual({ kind: "failed", reason: "budget", retryAfterSeconds: 600 });
   });
 
   it("treats a repeat while pending as the same answer", async () => {
     const result = await requestTailored(
       "backend-dev",
+      "rules",
       fetchWith(PENDING, { status: 200 }) as unknown as typeof fetch,
     );
 
@@ -188,7 +248,7 @@ describe("requestTailored", () => {
   it("does not send the request without a token", async () => {
     const fetchImpl = vi.fn(async () => new Response(null, { status: 500 }));
 
-    const result = await requestTailored("backend-dev", fetchImpl as unknown as typeof fetch);
+    const result = await requestTailored("backend-dev", "rules", fetchImpl as unknown as typeof fetch);
 
     expect(result).toMatchObject({ kind: "failed", reason: "failed" });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
@@ -201,6 +261,7 @@ describe("requestTailored", () => {
   ] as const)("reads %i as %s", async (status, reason) => {
     const result = await requestTailored(
       "backend-dev",
+      "rules",
       fetchWith({ title: "x" }, { status }) as unknown as typeof fetch,
     );
 
@@ -210,6 +271,7 @@ describe("requestTailored", () => {
   it("carries Retry-After on the daily limit", async () => {
     const result = await requestTailored(
       "backend-dev",
+      "rules",
       fetchWith({ title: "limit" }, { status: 429, headers: { "Retry-After": "7200" } }) as unknown as typeof fetch,
     );
 
@@ -246,18 +308,43 @@ describe("requestMessage", () => {
       "em 60 minutos",
     );
   });
+
+  it("points to the rules when the model cannot be asked", () => {
+    expect(requestMessage({ kind: "failed", reason: "notConfigured", retryAfterSeconds: null })).toBe(
+      "Este servidor não tem um modelo de IA configurado. Gere por regras.",
+    );
+    expect(requestMessage({ kind: "failed", reason: "budget", retryAfterSeconds: 7200 })).toBe(
+      "Você chegou ao limite de uso da IA de hoje. Tente de novo em 2 horas, ou gere por regras.",
+    );
+  });
 });
 
 describe("describeTailored", () => {
   it("describes a ready one by what was kept and matched", () => {
     expect(describeTailored(READY)).toBe(
-      "Pronto · a partir da versão 3 · 2 skills da vaga com evidência · 2 linhas deixadas de fora",
+      "Pronto · por regras · a partir da versão 3 · 2 skills da vaga com evidência · 2 linhas deixadas de fora",
     );
   });
 
   it("leaves out the dropped lines when none were", () => {
     expect(describeTailored({ ...READY, matched: ["go"], droppedBullets: 0 })).toBe(
-      "Pronto · a partir da versão 3 · 1 skill da vaga com evidência",
+      "Pronto · por regras · a partir da versão 3 · 1 skill da vaga com evidência",
+    );
+  });
+
+  it("names the model and counts the lines it reworded", () => {
+    expect(describeTailored(REWORDED)).toBe(
+      "Pronto · com IA (llama3.1:8b) · a partir da versão 3 · 2 skills da vaga com evidência · 3 de 4 linhas reescritas · 2 linhas deixadas de fora",
+    );
+    expect(describeTailored({ ...REWORDED, rewrittenBullets: 1 })).toContain("1 de 4 linhas reescritas");
+  });
+
+  it("says why a model one failed", () => {
+    expect(describeTailored({ ...REWORDED, status: "Failed", failure: "ModelUnavailable" })).toBe(
+      "Falhou: a IA não respondeu. Tente de novo mais tarde.",
+    );
+    expect(describeTailored({ ...REWORDED, status: "Failed", failure: "ModelOutputInvalid" })).toBe(
+      "Falhou: a resposta da IA veio fora do formato e foi descartada.",
     );
   });
 

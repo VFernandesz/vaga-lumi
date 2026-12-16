@@ -13,9 +13,18 @@ export type TailoringStatus = "Pending" | "Ready" | "Failed";
 
 const STATUSES: readonly TailoringStatus[] = ["Pending", "Ready", "Failed"];
 
+/** How the lines were chosen: by the rules alone, or reworded by a model too. */
+export type TailoringMethod = "Rules" | "Llm";
+
+const METHODS: readonly TailoringMethod[] = ["Rules", "Llm"];
+
+/** What the page sends: the API reads the method in lower case. */
+export type RequestMethod = "rules" | "llm";
+
 export type TailoredResume = {
   id: string;
   status: TailoringStatus;
+  method: TailoringMethod;
   baseVersion: number;
   requestedAt: string;
   completedAt: string | null;
@@ -24,14 +33,28 @@ export type TailoredResume = {
   droppedBullets: number | null;
   fileSize: number | null;
   failure: string | null;
+  model: string | null;
+  rewrittenBullets: number | null;
 };
 
+/** The list, and whether this server can reword with a model at all. */
+export type TailoredList = { items: TailoredResume[]; llmAvailable: boolean };
+
 export type ListResult =
-  | { kind: "list"; items: TailoredResume[] }
+  | ({ kind: "list" } & TailoredList)
   | { kind: "missing" }
   | { kind: "failed" };
 
-export type RequestFailure = "noResume" | "limit" | "missing" | "failed";
+export type RequestFailure = "noResume" | "limit" | "notConfigured" | "budget" | "missing" | "failed";
+
+/**
+ * The API's titles for the two refusals that share a status with another one:
+ * 409 is also "no résumé", 429 is also the daily limit. The titles are fixed
+ * strings the API's own tests pin, which makes them the cheapest way to tell
+ * the cases apart.
+ */
+const NOT_CONFIGURED_TITLE = "No model is configured on this server.";
+const BUDGET_TITLE = "You have reached today's AI budget.";
 
 export type RequestResult =
   | { kind: "queued"; row: TailoredResume }
@@ -81,6 +104,7 @@ export function readTailored(value: unknown): TailoredResume | "unreadable" {
     typeof row.id !== "string"
     || row.id.length === 0
     || !STATUSES.includes(row.status as TailoringStatus)
+    || !METHODS.includes(row.method as TailoringMethod)
     || typeof row.baseVersion !== "number"
     || typeof row.requestedAt !== "string"
   ) {
@@ -94,6 +118,7 @@ export function readTailored(value: unknown): TailoredResume | "unreadable" {
   return {
     id: row.id,
     status: row.status as TailoringStatus,
+    method: row.method as TailoringMethod,
     baseVersion: row.baseVersion,
     requestedAt: row.requestedAt,
     completedAt: typeof row.completedAt === "string" ? row.completedAt : null,
@@ -102,11 +127,22 @@ export function readTailored(value: unknown): TailoredResume | "unreadable" {
     droppedBullets: typeof row.droppedBullets === "number" ? row.droppedBullets : null,
     fileSize: typeof row.fileSize === "number" ? row.fileSize : null,
     failure: typeof row.failure === "string" ? row.failure : null,
+    model: typeof row.model === "string" ? row.model : null,
+    rewrittenBullets: typeof row.rewrittenBullets === "number" ? row.rewrittenBullets : null,
   };
 }
 
-export function readTailoredList(value: unknown): TailoredResume[] | "unreadable" {
-  if (typeof value !== "object" || value === null || !Array.isArray((value as { items?: unknown }).items)) {
+/**
+ * Reads the list, refusing one that does not say whether a model is available:
+ * guessing either way would show a button that cannot work or hide one that can.
+ */
+export function readTailoredList(value: unknown): TailoredList | "unreadable" {
+  if (
+    typeof value !== "object"
+    || value === null
+    || !Array.isArray((value as { items?: unknown }).items)
+    || typeof (value as { llmAvailable?: unknown }).llmAvailable !== "boolean"
+  ) {
     return "unreadable";
   }
 
@@ -122,7 +158,7 @@ export function readTailoredList(value: unknown): TailoredResume[] | "unreadable
     items.push(row);
   }
 
-  return items;
+  return { items, llmAvailable: (value as { llmAvailable: boolean }).llmAvailable };
 }
 
 /** In the browser, through the proxy: what the page polls. */
@@ -178,9 +214,9 @@ async function readListResponse(response: Response): Promise<ListResult> {
     return { kind: "failed" };
   }
 
-  const items = readTailoredList(await response.json());
+  const list = readTailoredList(await response.json());
 
-  return items === "unreadable" ? { kind: "failed" } : { kind: "list", items };
+  return list === "unreadable" ? { kind: "failed" } : { kind: "list", ...list };
 }
 
 /**
@@ -191,6 +227,7 @@ async function readListResponse(response: Response): Promise<ListResult> {
  */
 export async function requestTailored(
   slug: string,
+  method: RequestMethod,
   fetchImpl: typeof fetch = fetch,
 ): Promise<RequestResult> {
   const failed = (reason: RequestFailure, retryAfterSeconds: number | null = null): RequestResult => ({
@@ -210,7 +247,8 @@ export async function requestTailored(
   try {
     response = await fetchImpl(listPath(slug), {
       method: "POST",
-      headers: { [CSRF_HEADER]: token },
+      headers: { [CSRF_HEADER]: token, "content-type": "application/json" },
+      body: JSON.stringify({ method }),
       cache: "no-store",
     });
   } catch {
@@ -222,11 +260,13 @@ export async function requestTailored(
   }
 
   if (response.status === 409) {
-    return failed("noResume");
+    return failed((await problemTitle(response)) === NOT_CONFIGURED_TITLE ? "notConfigured" : "noResume");
   }
 
   if (response.status === 429) {
-    return failed("limit", retryAfter(response.headers.get("retry-after")));
+    const reason = (await problemTitle(response)) === BUDGET_TITLE ? "budget" : "limit";
+
+    return failed(reason, retryAfter(response.headers.get("retry-after")));
   }
 
   if (!response.ok) {
@@ -239,6 +279,19 @@ export async function requestTailored(
     return row === "unreadable" ? failed("failed") : { kind: "queued", row };
   } catch {
     return failed("failed");
+  }
+}
+
+/** The problem's title, or null when the body is not a problem this page can read. */
+async function problemTitle(response: Response): Promise<string | null> {
+  try {
+    const body: unknown = await response.json();
+
+    return typeof body === "object" && body !== null && typeof (body as { title?: unknown }).title === "string"
+      ? (body as { title: string }).title
+      : null;
+  } catch {
+    return null;
   }
 }
 
@@ -276,6 +329,10 @@ export function requestMessage(result: Extract<RequestResult, { kind: "failed" }
       return "Salve o seu currículo antes: o adaptado é recortado dele.";
     case "limit":
       return `Você chegou ao limite do dia. Tente de novo ${waitText(result.retryAfterSeconds)}.`;
+    case "notConfigured":
+      return "Este servidor não tem um modelo de IA configurado. Gere por regras.";
+    case "budget":
+      return `Você chegou ao limite de uso da IA de hoje. Tente de novo ${waitText(result.retryAfterSeconds)}, ou gere por regras.`;
     case "missing":
       return "Esta vaga não está mais no catálogo.";
     case "failed":
@@ -288,6 +345,8 @@ const FAILURES: Record<string, string> = {
   RenderFailed:
     "o PDF não pôde ser desenhado — em geral é um caractere que a fonte não tem, como um emoji",
   StorageFailed: "o PDF não pôde ser gravado",
+  ModelUnavailable: "a IA não respondeu. Tente de novo mais tarde",
+  ModelOutputInvalid: "a resposta da IA veio fora do formato e foi descartada",
 };
 
 /** One line saying where a generation stands, in the reader's terms. */
@@ -300,13 +359,20 @@ export function describeTailored(row: TailoredResume): string {
     return `Falhou: ${FAILURES[row.failure ?? ""] ?? "erro desconhecido"}.`;
   }
 
-  const parts = [`a partir da versão ${row.baseVersion}`];
+  const parts = [
+    row.method === "Llm" ? `com IA (${row.model ?? "modelo"})` : "por regras",
+    `a partir da versão ${row.baseVersion}`,
+  ];
 
   parts.push(
     row.matched.length === 1
       ? "1 skill da vaga com evidência"
       : `${row.matched.length} skills da vaga com evidência`,
   );
+
+  if (row.method === "Llm" && row.rewrittenBullets !== null && row.keptBullets !== null) {
+    parts.push(`${row.rewrittenBullets} de ${row.keptBullets} linhas reescritas`);
+  }
 
   if (row.droppedBullets !== null && row.droppedBullets > 0) {
     parts.push(
