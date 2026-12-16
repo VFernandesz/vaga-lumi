@@ -12,6 +12,7 @@ using Vaga.Lumi.Application.Matching;
 using Vaga.Lumi.Application.Tailoring;
 using Vaga.Lumi.Infrastructure.Catalog;
 using Vaga.Lumi.Infrastructure.Files;
+using Vaga.Lumi.Infrastructure.Llm;
 using Vaga.Lumi.Infrastructure.Persistence;
 using Vaga.Lumi.Infrastructure.Rebase;
 using Vaga.Lumi.Infrastructure.Security;
@@ -79,6 +80,7 @@ public static class DependencyInjection
         AddDataProtection(services, configuration);
         AddFileStorage(services, configuration);
         AddTailoringPolicy(services, configuration);
+        AddLlmPolicy(services, configuration);
         RebaseClientRegistration.AddRebaseClients(services, configuration);
 
         services.TryAddSingleton(TimeProvider.System);
@@ -180,6 +182,34 @@ public static class DependencyInjection
         // application layer reads it and has no options package.
         services.AddSingleton(provider =>
             provider.GetRequiredService<IOptions<TailoringPolicy>>().Value);
+    }
+
+    /// <summary>
+    /// The token budget, read by the API to refuse a request and by the worker to bound each call,
+    /// and whether a provider is configured at all.
+    /// </summary>
+    /// <remarks>
+    /// Both hosts need to know whether a model is available — the API to offer the button and
+    /// refuse a request it could not serve, the worker to ask — but only the worker holds the key.
+    /// So the policy carries a yes or no derived from the provider's name, and nothing else of the
+    /// connection.
+    /// </remarks>
+    private static void AddLlmPolicy(IServiceCollection services, IConfiguration configuration)
+    {
+        var section = configuration.GetSection(LlmPolicy.SectionName);
+
+        services.AddOptions<LlmPolicy>()
+            .Bind(section)
+            .PostConfigure(policy => policy.Enabled =
+                Enum.TryParse<LlmProvider>(section["Provider"], ignoreCase: true, out var provider)
+                && provider != LlmProvider.None)
+            .Validate(
+                policy => policy.IsValid(),
+                $"'{LlmPolicy.SectionName}' is invalid: the daily token limit, the reservation per "
+                + "request and the output limit must each be inside their documented bounds.")
+            .ValidateOnStart();
+
+        services.AddSingleton(provider => provider.GetRequiredService<IOptions<LlmPolicy>>().Value);
     }
 
     /// <summary>

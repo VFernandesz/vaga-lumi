@@ -36,12 +36,29 @@ internal sealed class TailoringBacklog : ITailoringBacklog
             // Oldest first, the id breaking ties, for the reason the interest outbox gives: a
             // batch limit over an unstable order keeps returning a different arbitrary half.
             orderby tailored.RequestedAt, tailored.Id
-            select new { Tailored = tailored, job.SkillKeys, job.Title })
+            select new { Tailored = tailored, job.SkillKeys, job.Title, job.DescriptionMarkdown })
             .Take(limit)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        return [.. rows.Select(row => new PendingTailoring(row.Tailored, row.SkillKeys, row.Title, null))];
+        return [.. rows.Select(row => new PendingTailoring(row.Tailored, row.SkillKeys, row.Title, AdvertText(row.DescriptionMarkdown)))];
+    }
+
+    /// <summary>
+    /// The advert as plain text for a prompt: markup is noise to a model and tokens on a bill. Cut
+    /// here rather than in the prompt so that an advert of 200,000 characters is not carried around
+    /// in full to have most of it thrown away.
+    /// </summary>
+    private static string? AdvertText(string? markdown)
+    {
+        if (string.IsNullOrWhiteSpace(markdown))
+        {
+            return null;
+        }
+
+        var text = Markdig.Markdown.ToPlainText(markdown).Trim();
+
+        return text.Length > TailoringPrompt.AdvertMaxLength ? text[..TailoringPrompt.AdvertMaxLength] : text;
     }
 
     public Task SaveAsync(CancellationToken cancellationToken) =>

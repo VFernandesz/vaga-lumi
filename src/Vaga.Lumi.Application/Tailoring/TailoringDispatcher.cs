@@ -1,4 +1,5 @@
 using Vaga.Lumi.Application.Abstractions;
+using Vaga.Lumi.Domain.Resumes;
 using Vaga.Lumi.Domain.Skills;
 using Vaga.Lumi.Domain.Tailoring;
 
@@ -25,6 +26,7 @@ public sealed class TailoringDispatcher
     private readonly IResumeStore _resumes;
     private readonly IResumeRenderer _renderer;
     private readonly IFileStorage _files;
+    private readonly IBulletRewriter _rewriter;
     private readonly TailoringPolicy _policy;
     private readonly TimeProvider _time;
 
@@ -33,6 +35,7 @@ public sealed class TailoringDispatcher
         IResumeStore resumes,
         IResumeRenderer renderer,
         IFileStorage files,
+        IBulletRewriter rewriter,
         TailoringPolicy policy,
         TimeProvider time)
     {
@@ -40,6 +43,7 @@ public sealed class TailoringDispatcher
         ArgumentNullException.ThrowIfNull(resumes);
         ArgumentNullException.ThrowIfNull(renderer);
         ArgumentNullException.ThrowIfNull(files);
+        ArgumentNullException.ThrowIfNull(rewriter);
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(time);
 
@@ -47,6 +51,7 @@ public sealed class TailoringDispatcher
         _resumes = resumes;
         _renderer = renderer;
         _files = files;
+        _rewriter = rewriter;
         _policy = policy;
         _time = time;
     }
@@ -61,11 +66,12 @@ public sealed class TailoringDispatcher
         var ready = 0;
         var failed = 0;
 
-        foreach (var (row, jobSkills, _, _) in pending)
+        foreach (var item in pending)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var failure = await GenerateOneAsync(row, jobSkills, cancellationToken)
+            var row = item.Row;
+            var failure = await GenerateOneAsync(item, cancellationToken)
                 .ConfigureAwait(false);
 
             if (failure is { } reason)
@@ -88,10 +94,11 @@ public sealed class TailoringDispatcher
     /// Generates one, completing its row, or answers why it could not.
     /// </summary>
     private async Task<TailoringFailure?> GenerateOneAsync(
-        TailoredResume row,
-        IReadOnlyList<SkillKey> jobSkills,
+        PendingTailoring pending,
         CancellationToken cancellationToken)
     {
+        var row = pending.Row;
+
         // The version recorded when the request was made, not the current one: what somebody asked
         // to tailor is the résumé they were looking at. Versions never change, so this is it.
         var version = await _resumes
@@ -103,7 +110,22 @@ public sealed class TailoringDispatcher
             return TailoringFailure.BaseResumeMissing;
         }
 
-        var tailored = ResumeTailor.ByRules(version.Document, jobSkills);
+        var tailored = ResumeTailor.ByRules(version.Document, pending.JobSkills);
+        int? rewritten = null;
+
+        if (row.Method == TailoringMethod.Llm)
+        {
+            var (reworded, count, failure) = await RewordAsync(pending, tailored.Document, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (failure is not null)
+            {
+                return failure;
+            }
+
+            tailored = tailored with { Document = reworded! };
+            rewritten = count;
+        }
 
         byte[] pdf;
 
@@ -133,8 +155,60 @@ public sealed class TailoringDispatcher
             return TailoringFailure.StorageFailed;
         }
 
-        row.Complete(tailored, key, pdf.Length, _time.GetUtcNow());
+        row.Complete(tailored, key, pdf.Length, _time.GetUtcNow(), rewritten);
 
         return null;
+    }
+
+    /// <summary>
+    /// Asks the model to reword the lines the rules kept, and keeps only what passes the check.
+    /// </summary>
+    /// <remarks>
+    /// The rules' document is the input, so the model sees only the lines that are about to be
+    /// printed, and everything but their text — companies, roles, dates, tags — is copied from that
+    /// document rather than taken from the answer. What the call cost is recorded before anything
+    /// is decided about the answer: an unusable answer was still paid for.
+    /// </remarks>
+    private async Task<(ResumeDocument? Document, int Rewritten, TailoringFailure? Failure)> RewordAsync(
+        PendingTailoring pending,
+        ResumeDocument selected,
+        CancellationToken cancellationToken)
+    {
+        if (!_rewriter.IsConfigured)
+        {
+            return (null, 0, TailoringFailure.ModelUnavailable);
+        }
+
+        var sent = BulletIds.Enumerate(selected);
+        var prompt = TailoringPrompt.Build(pending.JobTitle, pending.JobSkills, pending.AdvertText, sent);
+
+        var result = await _rewriter.RewriteAsync(prompt, cancellationToken).ConfigureAwait(false);
+
+        pending.Row.RecordModelUse(
+            result.Model,
+            result.Usage.InputTokens,
+            result.Usage.OutputTokens,
+            result.Usage.Estimated);
+
+        if (result.Status != BulletRewriteStatus.Answered || result.Answer is null)
+        {
+            return (null, 0, TailoringFailure.ModelUnavailable);
+        }
+
+        var answered = RewriteAnswer.Parse(result.Answer);
+
+        if (answered is null)
+        {
+            return (null, 0, TailoringFailure.ModelOutputInvalid);
+        }
+
+        var checkedLines = BulletRewriteCheck.Check(sent, answered, pending.JobSkills);
+
+        if (!checkedLines.IsValid)
+        {
+            return (null, 0, TailoringFailure.ModelOutputInvalid);
+        }
+
+        return (BulletIds.Replace(selected, checkedLines.TextById), checkedLines.Rewritten, null);
     }
 }
