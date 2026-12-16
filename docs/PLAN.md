@@ -179,11 +179,13 @@ O código é público, então a segurança não pode depender de segredo no cód
 - A saída é JSON validado por esquema antes de virar PDF; texto fora do esquema é descartado.
 - PDF gerado com QuestPDF (C# puro), sem navegador *headless*: elimina uma classe inteira de SSRF e XSS.
 - Limite de custo por dia e por usuário; o currículo enviado ao provedor é o mínimo necessário.
+- O teto (`Llm__DailyTokenLimit`, padrão 200.000 tokens em 24 horas móveis) protege a conta de quem opera a instância: um bug que repete chamadas, outras pessoas da allow-list ou uma sessão roubada gastam a chave dele. Cada pedido pendente reserva 12.000 tokens, e uma resposta sem contagem é estimada em caracteres / 4.
+- Próximo passo decidido: um modo manual assistido, em que a tela mostra o prompt para colar no assistente que a pessoa já usa e recebe a resposta de volta, passando pela mesma conferência. Sem chave e sem custo no servidor.
 
 **Provedor do LLM: cada instância traz a própria chave**
 
 - Quem clona o projeto é o operador da própria instância: escolhe o provedor e coloca a chave no `.env` ou no `dotnet user-secrets`. O repositório não tem chave nenhuma e o projeto nunca usa a chave do autor.
-- Abstração `IChatClient` (Microsoft.Extensions.AI) com adaptadores por configuração: `Llm__Provider` = `Ollama`, `OpenAI`, `Anthropic`, `Gemini` ou `None`.
+- Abstração `IChatClient` (Microsoft.Extensions.AI) com adaptadores por configuração: `Llm__Provider` = `Ollama`, `OpenAI`, `Anthropic` ou `None`. `Gemini` fica para depois; até lá, provedores compatíveis com a API da OpenAI entram pelo adaptador `OpenAI` com `Llm__Endpoint`.
 - `Ollama` roda um modelo local pelo Docker Compose: sem custo, sem chave e sem o currículo sair da máquina.
 - `None` usa o modo por regras (itens do currículo com tags, escolhidos pelas skills da vaga). O app funciona inteiro sem IA.
 - A chave é configuração do servidor, nunca enviada ao front nem pedida na tela. Se um dia houver versão hospedada para vários usuários, cada um cadastra a própria chave, cifrada como o token da Rebase.
@@ -230,7 +232,7 @@ A API é versionada em `/api/v1`, publica o OpenAPI e exige sessão em todas as 
 | `POST /external-jobs` | Vaga externa por link | Só aceita `https`; o servidor não baixa a URL |
 | `GET /profile`, `PUT /profile` | Skills e preferências | Recalcula `JobMatch` em segundo plano |
 | `GET /resumes`, `POST /resumes` | Currículo base versionado | Limite de tamanho |
-| `POST /jobs/{slug}/tailored-resumes` | Pede um currículo adaptado; o worker gera o PDF | 202 com a linha a acompanhar, 200 se já houver um pendente; antiforgery, rajada por usuário e limite diário com `Retry-After`. O teto de custo entra com o modo LLM |
+| `POST /jobs/{slug}/tailored-resumes` | Pede um currículo adaptado; o worker gera o PDF | 202 com a linha a acompanhar, 200 se já houver um pendente; antiforgery, rajada por usuário e limite diário com `Retry-After`. Corpo opcional `{"method":"rules"|"llm"}`; `llm` responde 409 sem modelo configurado e 429 com `Retry-After` acima do teto de tokens |
 | `GET /jobs/{slug}/tailored-resumes`, `GET /tailored-resumes/{id}` | Acompanha as gerações | Lista limitada; de outra pessoa é 404 |
 | `GET /tailored-resumes/{id}/pdf` | Baixa o PDF | Servido pela API depois de conferir o dono, como anexo e sem cache compartilhado |
 | `POST /admin/sync` | Força uma sincronização | Só o papel `Admin` |
@@ -334,7 +336,7 @@ Seis fases em sequência; cada uma termina com algo demonstrável e com os contr
 - [x] Currículo base estruturado e versionado: cada edição é uma versão imutável, salvar sem mudar nada não cria versão
 - [x] Currículo adaptado por regras (`Llm__Provider=None`): seleciona e reordena linhas pelas skills da vaga, sem reescrever; PDF com QuestPDF, gerado pelo worker e guardado atrás de `IFileStorage` ([adr/0025](adr/0025-tailored-resume-by-rules.md))
 - [x] Rate limit na geração: rajada por usuário na rota e limite diário contado no banco
-- [ ] Currículo adaptado por LLM: saída validada por esquema antes do PDF, e teto de custo
+- [x] Currículo adaptado por LLM: o modelo só reescreve as linhas que as regras mantiveram, a resposta é validada por esquema e conferida linha a linha (números e tecnologias precisam estar no original), com teto diário de tokens por usuário ([adr/0026](adr/0026-tailored-resume-by-model.md))
 
 **Fase 5 — Vitrine** (pronta quando qualquer pessoa sobe a demonstração com um comando)
 
@@ -354,7 +356,7 @@ O maior risco externo é a dependência de uma API beta de terceiros; o maior ri
 | A API da Rebase é beta e pode mudar ou sair do ar | Camada anticorrupção isolando o contrato; testes de contrato; dados locais continuam utilizáveis |
 | Termos de uso da Rebase restringirem usos | Ler os termos antes de publicar; nunca republicar o catálogo; cada usuário usa o próprio token |
 | Token exige aceitar os e-mails "Novidades" | Tratar 403 com mensagem clara na tela de configurações |
-| Custo do LLM | Geração só sob demanda, teto diário, modelo pequeno |
+| Custo do LLM | Geração só sob demanda, teto diário de tokens por usuário conferido antes de enfileirar (com reserva por pedido pendente), saída limitada a 2.000 tokens, sem retentativa automática ([adr/0026](adr/0026-tailored-resume-by-model.md)) |
 | Escopo crescer (MCP, alertas, multiusuário, nuvem) antes do MVP | Fases fechadas; itens novos entram em "Depois do MVP" |
 
 **Decisões em aberto**
