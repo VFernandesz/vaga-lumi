@@ -61,7 +61,7 @@ public sealed class TailoringDispatcher
         var ready = 0;
         var failed = 0;
 
-        foreach (var (row, jobSkills) in pending)
+        foreach (var (row, jobSkills, _, _) in pending)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
