@@ -413,6 +413,174 @@ public sealed class TailoredResumeStoreTests : IAsyncLifetime
         Assert.Equal(TailoringRequestOutcome.Queued, request.Outcome);
     }
 
+    [Fact]
+    public async Task ManualPrompt_IsBuilt_FromTheCurrentVersion_AndTheJob()
+    {
+        var user = await SeedUserAsync();
+        await SaveResumeAsync(user);
+        var slug = await SeedJobAsync(["postgres"]);
+
+        var lookup = await PromptAsync(user, slug);
+
+        Assert.Equal(ManualPromptStatus.Ready, lookup.Status);
+        Assert.Contains("Migrei o monólito", lookup.Prompt!.Text, StringComparison.Ordinal);
+        Assert.Contains($"Job {slug}", lookup.Prompt.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Ana Souza", lookup.Prompt.Text, StringComparison.Ordinal);
+        Assert.Matches("^[0-9a-f]{16}$", lookup.Prompt.Fingerprint);
+    }
+
+    /// <summary>Copying and never pasting leaves nothing behind and spends nothing.</summary>
+    [Fact]
+    public async Task ManualPrompt_Creates_NoRow()
+    {
+        var user = await SeedUserAsync();
+        await SaveResumeAsync(user);
+        var slug = await SeedJobAsync(["postgres"]);
+        var policy = new TailoringPolicy { DailyLimit = 1 };
+
+        await PromptAsync(user, slug);
+        await PromptAsync(user, slug);
+
+        Assert.Empty((await ListAsync(user, slug))!);
+        Assert.Equal(TailoringRequestOutcome.Queued, (await RequestAsync(user, slug, policy)).Outcome);
+    }
+
+    [Fact]
+    public async Task ManualPrompt_Answers_JobNotFound() =>
+        Assert.Equal(ManualPromptStatus.JobNotFound, (await PromptAsync(await SeedUserAsync(), "no-such-job")).Status);
+
+    [Fact]
+    public async Task ManualPrompt_Answers_NoBaseResume() =>
+        Assert.Equal(
+            ManualPromptStatus.NoBaseResume,
+            (await PromptAsync(await SeedUserAsync(), await SeedJobAsync(["postgres"]))).Status);
+
+    [Fact]
+    public async Task RequestManual_Queues_ARow_WithTheAnswer()
+    {
+        var user = await SeedUserAsync();
+        await SaveResumeAsync(user);
+        await SaveResumeAsync(user, "Ana Souza Lima");
+        var slug = await SeedJobAsync(["postgres"]);
+        var prompt = (await PromptAsync(user, slug)).Prompt!;
+
+        var request = await RequestManualAsync(user, slug, "```json\n" + Answer + "\n```", prompt.Fingerprint);
+
+        Assert.Equal(TailoringRequestOutcome.Queued, request.Outcome);
+        Assert.Equal(TailoringMethod.Manual, request.Resume!.Method);
+        Assert.Equal(2, request.Resume.BaseVersion);
+
+        var stored = await GetAsync(user, request.Resume.Id);
+        Assert.Equal("```json\n" + Answer + "\n```", stored!.ManualAnswer);
+        Assert.Equal(prompt.Fingerprint, stored.ManualFingerprint);
+    }
+
+    [Fact]
+    public async Task RequestManual_RefusesAsSelectionChanged_WhenTheJobSkillsChanged()
+    {
+        var user = await SeedUserAsync();
+        await SaveResumeAsync(user);
+        var slug = await SeedJobAsync(["postgres"]);
+        var prompt = (await PromptAsync(user, slug)).Prompt!;
+
+        await ResyncJobAsync(slug, ["postgres", "react"]);
+
+        var request = await RequestManualAsync(user, slug, Answer, prompt.Fingerprint);
+
+        Assert.Equal(TailoringRequestOutcome.SelectionChanged, request.Outcome);
+        Assert.Empty((await ListAsync(user, slug))!);
+    }
+
+    [Fact]
+    public async Task RequestManual_RefusesAsSelectionChanged_WhenANewResumeVersionWasSaved()
+    {
+        var user = await SeedUserAsync();
+        await SaveResumeAsync(user);
+        var slug = await SeedJobAsync(["postgres"]);
+        var prompt = (await PromptAsync(user, slug)).Prompt!;
+
+        await SaveResumeAsync(user, "Ana Souza Lima", bullet: "Migrei o monólito inteiro");
+
+        var request = await RequestManualAsync(user, slug, Answer, prompt.Fingerprint);
+
+        Assert.Equal(TailoringRequestOutcome.SelectionChanged, request.Outcome);
+        Assert.Empty((await ListAsync(user, slug))!);
+    }
+
+    [Fact]
+    public async Task RequestManual_RefusesAsAnswerUnreadable()
+    {
+        var user = await SeedUserAsync();
+        await SaveResumeAsync(user);
+        var slug = await SeedJobAsync(["postgres"]);
+        var prompt = (await PromptAsync(user, slug)).Prompt!;
+
+        var request = await RequestManualAsync(user, slug, "não sei", prompt.Fingerprint);
+
+        Assert.Equal(TailoringRequestOutcome.AnswerUnreadable, request.Outcome);
+        Assert.Empty((await ListAsync(user, slug))!);
+    }
+
+    [Fact]
+    public async Task RequestManual_Counts_TowardTheDailyLimit()
+    {
+        var user = await SeedUserAsync();
+        await SaveResumeAsync(user);
+        var policy = new TailoringPolicy { DailyLimit = 1 };
+        var slug = await SeedJobAsync(["postgres"]);
+
+        var first = await RequestManualAsync(user, slug, Answer, (await PromptAsync(user, slug)).Prompt!.Fingerprint, policy);
+        var second = await RequestAsync(user, await SeedJobAsync(), policy);
+
+        Assert.Equal(TailoringRequestOutcome.Queued, first.Outcome);
+        Assert.Equal(TailoringRequestOutcome.LimitReached, second.Outcome);
+    }
+
+    [Fact]
+    public async Task RequestManual_Works_WithNoModelConfigured_AndIgnoresTheBudget()
+    {
+        var user = await SeedUserAsync();
+        await SaveResumeAsync(user);
+        var slug = await SeedJobAsync(["postgres"]);
+        await SeedSpentModelRowAsync(user, await SeedJobAsync(), _clock.GetUtcNow().AddHours(-1), 20_000);
+
+        var disabled = await RequestManualAsync(user, slug, Answer, (await PromptAsync(user, slug)).Prompt!.Fingerprint);
+
+        Assert.Equal(TailoringRequestOutcome.Queued, disabled.Outcome);
+
+        var other = await SeedJobAsync(["postgres"]);
+        var spent = await RequestManualAsync(
+            user, other, Answer, (await PromptAsync(user, other)).Prompt!.Fingerprint, llm: Budget);
+
+        Assert.Equal(TailoringRequestOutcome.Queued, spent.Outcome);
+    }
+
+    /// <summary>
+    /// Security rule 3. Each person's prompt is cut from their own résumé, a fingerprint from
+    /// someone else's prompt does not match theirs, and their rows stay invisible to each other.
+    /// </summary>
+    [Fact]
+    public async Task RequestManual_ForAnotherUsersResume_IsImpossible()
+    {
+        var alice = await SeedUserAsync();
+        var bob = await SeedUserAsync();
+        await SaveResumeAsync(alice, bullet: "Migrei o monólito da Alice");
+        await SaveResumeAsync(bob, bullet: "Migrei o monólito do Bob");
+        var slug = await SeedJobAsync(["postgres"]);
+
+        var hers = (await PromptAsync(alice, slug)).Prompt!;
+        var his = (await PromptAsync(bob, slug)).Prompt!;
+
+        Assert.DoesNotContain("Bob", hers.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Alice", his.Text, StringComparison.Ordinal);
+
+        var crossed = await RequestManualAsync(bob, slug, Answer, hers.Fingerprint);
+        Assert.Equal(TailoringRequestOutcome.SelectionChanged, crossed.Outcome);
+
+        var mine = await RequestManualAsync(alice, slug, Answer, hers.Fingerprint);
+        Assert.Null(await GetAsync(bob, mine.Resume!.Id));
+    }
+
     private static LlmPolicy Budget => new()
     {
         Enabled = true,
@@ -450,6 +618,49 @@ public sealed class TailoredResumeStoreTests : IAsyncLifetime
                 llm ?? new LlmPolicy(),
                 _clock)
             .RequestAsync(slug, method, TestContext.Current.CancellationToken);
+    }
+
+    private const string Answer = """{"bullets":[{"id":"b1","text":"Migrei o monólito para PostgreSQL"}]}""";
+
+    private async Task<ManualPromptLookup> PromptAsync(Guid user, string slug)
+    {
+        using var context = CreateContext(user);
+
+        return await new TailoredResumeStore(
+                context,
+                new TestCurrentUser { Id = user },
+                new TailoringPolicy(),
+                new LlmPolicy(),
+                _clock)
+            .GetManualPromptAsync(slug, TestContext.Current.CancellationToken);
+    }
+
+    private async Task<TailoringRequest> RequestManualAsync(
+        Guid user,
+        string slug,
+        string answer,
+        string fingerprint,
+        TailoringPolicy? policy = null,
+        LlmPolicy? llm = null)
+    {
+        using var context = CreateContext(user);
+
+        return await new TailoredResumeStore(
+                context,
+                new TestCurrentUser { Id = user },
+                policy ?? new TailoringPolicy(),
+                llm ?? new LlmPolicy(),
+                _clock)
+            .RequestManualAsync(slug, answer, fingerprint, TestContext.Current.CancellationToken);
+    }
+
+    private async Task ResyncJobAsync(string slug, IReadOnlyList<string> skills)
+    {
+        using var context = CreateContext(null);
+        var job = await context.Jobs.SingleAsync(found => found.Slug == slug, TestContext.Current.CancellationToken);
+
+        job.Refresh(new CatalogJob { Slug = slug, Title = job.Title, Skills = skills }, _clock.GetUtcNow());
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
     private async Task<IReadOnlyList<TailoredResume>?> ListAsync(Guid user, string slug)
@@ -491,12 +702,15 @@ public sealed class TailoredResumeStoreTests : IAsyncLifetime
         await context.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
-    private async Task<ResumeVersion> SaveResumeAsync(Guid user, string name = "Ana Souza")
+    private async Task<ResumeVersion> SaveResumeAsync(
+        Guid user,
+        string name = "Ana Souza",
+        string bullet = "Migrei o monólito")
     {
         using var context = CreateContext(user);
 
         var saved = await new ResumeStore(context, new TestCurrentUser { Id = user }, _clock)
-            .SaveAsync(Document(name), TestContext.Current.CancellationToken);
+            .SaveAsync(Document(name, bullet), TestContext.Current.CancellationToken);
 
         return saved.Version;
     }
@@ -531,7 +745,7 @@ public sealed class TailoredResumeStoreTests : IAsyncLifetime
     private AppDbContext CreateContext(Guid? currentUserId) =>
         new(_options, new TestCurrentUser { Id = currentUserId });
 
-    private static ResumeDocument Document(string name) =>
+    private static ResumeDocument Document(string name, string bullet = "Migrei o monólito") =>
         ResumeDocument.Create(
             ResumeHeader.Create(name, headline: "Backend developer", location: "Rio de Janeiro"),
             "Backend em .NET",
@@ -542,7 +756,7 @@ public sealed class TailoredResumeStoreTests : IAsyncLifetime
                     YearMonth.Of(2024, 3),
                     end: null,
                     [
-                        ResumeBullet.Create("Migrei o monólito", ["postgres"]),
+                        ResumeBullet.Create(bullet, ["postgres"]),
                         ResumeBullet.Create("Escrevi o front", ["react"]),
                         ResumeBullet.Create("Subi a cobertura"),
                     ]),

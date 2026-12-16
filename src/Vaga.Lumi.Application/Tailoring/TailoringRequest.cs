@@ -26,6 +26,15 @@ public enum TailoringRequestOutcome
 
     /// <summary>The daily token budget is spent; see <see cref="TailoringRequest.RetryAt"/>.</summary>
     CostCapReached = 7,
+
+    /// <summary>
+    /// A pasted answer replied to a prompt that no longer matches: the job or the résumé changed
+    /// since it was copied.
+    /// </summary>
+    SelectionChanged = 8,
+
+    /// <summary>A pasted answer holds nothing in the shape the prompt asked for.</summary>
+    AnswerUnreadable = 9,
 }
 
 /// <summary>
@@ -59,6 +68,28 @@ public sealed record TailoringRequest(
 
     public static TailoringRequest CostCapReached(DateTimeOffset retryAt) =>
         new(TailoringRequestOutcome.CostCapReached, null, retryAt);
+
+    public static TailoringRequest SelectionChanged { get; } =
+        new(TailoringRequestOutcome.SelectionChanged, null, null);
+
+    public static TailoringRequest AnswerUnreadable { get; } =
+        new(TailoringRequestOutcome.AnswerUnreadable, null, null);
+}
+
+/// <summary>Whether a prompt for the manual mode could be built.</summary>
+public enum ManualPromptStatus
+{
+    Ready = 1,
+    JobNotFound = 2,
+    NoBaseResume = 3,
+}
+
+/// <summary>The prompt to paste into one's own assistant, when there is one.</summary>
+public sealed record ManualPromptLookup(ManualPromptStatus Status, ManualPrompt? Prompt)
+{
+    public static ManualPromptLookup JobNotFound { get; } = new(ManualPromptStatus.JobNotFound, null);
+
+    public static ManualPromptLookup NoBaseResume { get; } = new(ManualPromptStatus.NoBaseResume, null);
 }
 
 /// <summary>

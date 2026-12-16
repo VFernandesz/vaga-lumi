@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Vaga.Lumi.Application.Abstractions;
 using Vaga.Lumi.Application.Tailoring;
+using Vaga.Lumi.Domain.Skills;
 using Vaga.Lumi.Domain.Tailoring;
 
 namespace Vaga.Lumi.Infrastructure.Persistence;
@@ -52,35 +53,12 @@ internal sealed class TailoredResumeStore : ITailoredResumeStore
             return TailoringRequest.JobNotFound;
         }
 
-        // One in flight per job. A second click while the first is still drawing gets the same
-        // row back rather than a second PDF of the same thing — and does not spend the day's limit.
-        var pending = await _context.TailoredResumes
-            .AsNoTracking()
-            .Where(tailored => tailored.JobId == job && tailored.Status == TailoringStatus.Pending)
-            .OrderByDescending(tailored => tailored.RequestedAt)
-            .FirstOrDefaultAsync(cancellationToken)
-            .ConfigureAwait(false);
-
-        if (pending is not null)
-        {
-            return TailoringRequest.AlreadyQueued(pending);
-        }
-
         var now = _time.GetUtcNow();
         var since = now - TailoringPolicy.Window;
 
-        // Every request counts, failed ones too: a generation that failed still cost the work, and
-        // a limit that only counted successes would let a document that always fails run forever.
-        var recent = await _context.TailoredResumes
-            .AsNoTracking()
-            .Where(tailored => tailored.RequestedAt > since)
-            .Select(tailored => tailored.RequestedAt)
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
-
-        if (_policy.RefusedUntil(recent, now) is { } retryAt)
+        if (await GuardAsync(job, now, cancellationToken).ConfigureAwait(false) is { } refused)
         {
-            return TailoringRequest.LimitReached(retryAt);
+            return refused;
         }
 
         if (method == TailoringMethod.Llm)
@@ -153,6 +131,158 @@ internal sealed class TailoredResumeStore : ITailoredResumeStore
 
         return _llm.RefusedUntil(spent, now);
     }
+
+    public async Task<ManualPromptLookup> GetManualPromptAsync(string slug, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(slug);
+
+        var job = await JobSourceAsync(slug, cancellationToken).ConfigureAwait(false);
+
+        if (job is null)
+        {
+            return ManualPromptLookup.JobNotFound;
+        }
+
+        var built = await BuildManualPromptAsync(job, cancellationToken).ConfigureAwait(false);
+
+        return built is { } found
+            ? new ManualPromptLookup(ManualPromptStatus.Ready, found.Prompt)
+            : ManualPromptLookup.NoBaseResume;
+    }
+
+    public async Task<TailoringRequest> RequestManualAsync(
+        string slug,
+        string answer,
+        string fingerprint,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(slug);
+        ArgumentNullException.ThrowIfNull(answer);
+        ArgumentNullException.ThrowIfNull(fingerprint);
+
+        var job = await JobSourceAsync(slug, cancellationToken).ConfigureAwait(false);
+
+        if (job is null)
+        {
+            return TailoringRequest.JobNotFound;
+        }
+
+        var now = _time.GetUtcNow();
+
+        if (await GuardAsync(job.Id, now, cancellationToken).ConfigureAwait(false) is { } refused)
+        {
+            return refused;
+        }
+
+        // Rebuilt rather than stored: the same inputs give the same text, so a fingerprint that
+        // differs means the job or the résumé moved since the copy, and the answer is about other
+        // lines. The worker makes the same comparison again when it gets to the row.
+        if (await BuildManualPromptAsync(job, cancellationToken).ConfigureAwait(false) is not { } built)
+        {
+            return TailoringRequest.NoBaseResume;
+        }
+
+        if (!ManualPrompt.Matches(fingerprint, built.Prompt))
+        {
+            return TailoringRequest.SelectionChanged;
+        }
+
+        // Read now so a wrong paste is told at once; the worker reads it again with the check.
+        if (RewriteAnswer.Parse(RewriteAnswer.Extract(answer)) is null)
+        {
+            return TailoringRequest.AnswerUnreadable;
+        }
+
+        var requested = TailoredResume.RequestManual(Owner(), job.Id, built.Version, answer, fingerprint, now);
+
+        _context.TailoredResumes.Add(requested);
+
+        await _context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        return TailoringRequest.Queued(requested);
+    }
+
+    /// <summary>
+    /// The refusals every kind of request shares: one already in flight for the job, and the daily
+    /// limit. <see langword="null"/> when the request may go on.
+    /// </summary>
+    private async Task<TailoringRequest?> GuardAsync(Guid job, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        // One in flight per job. A second click while the first is still drawing gets the same
+        // row back rather than a second PDF of the same thing — and does not spend the day's limit.
+        var pending = await _context.TailoredResumes
+            .AsNoTracking()
+            .Where(tailored => tailored.JobId == job && tailored.Status == TailoringStatus.Pending)
+            .OrderByDescending(tailored => tailored.RequestedAt)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        if (pending is not null)
+        {
+            return TailoringRequest.AlreadyQueued(pending);
+        }
+
+        var since = now - TailoringPolicy.Window;
+
+        // Every request counts, failed ones too: a generation that failed still cost the work, and
+        // a limit that only counted successes would let a document that always fails run forever.
+        var recent = await _context.TailoredResumes
+            .AsNoTracking()
+            .Where(tailored => tailored.RequestedAt > since)
+            .Select(tailored => tailored.RequestedAt)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return _policy.RefusedUntil(recent, now) is { } retryAt
+            ? TailoringRequest.LimitReached(retryAt)
+            : null;
+    }
+
+    /// <summary>
+    /// The manual prompt for the current base version and the version it was built from;
+    /// <see langword="null"/> when there is no base résumé.
+    /// </summary>
+    /// <remarks>
+    /// The same path the worker takes — the rules' selection, the ids, the advert converted by
+    /// <see cref="AdvertText"/> — so the two arrive at the same text and the same fingerprint.
+    /// </remarks>
+    private async Task<(int Version, ManualPrompt Prompt)?> BuildManualPromptAsync(
+        JobSource job,
+        CancellationToken cancellationToken)
+    {
+        var current = await _context.ResumeVersions
+            .AsNoTracking()
+            .OrderByDescending(resume => resume.Version)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        if (current is null)
+        {
+            return null;
+        }
+
+        var selected = ResumeTailor.ByRules(current.Document, job.SkillKeys).Document;
+        var prompt = ManualPrompt.For(
+            job.Title,
+            job.SkillKeys,
+            AdvertText.From(job.DescriptionMarkdown),
+            BulletIds.Enumerate(selected));
+
+        return (current.Version, prompt);
+    }
+
+    private Task<JobSource?> JobSourceAsync(string slug, CancellationToken cancellationToken) =>
+        _context.Jobs
+            .AsNoTracking()
+            .Where(job => job.Slug == slug)
+            .Select(job => new JobSource(job.Id, job.SkillKeys, job.Title, job.DescriptionMarkdown))
+            .FirstOrDefaultAsync(cancellationToken);
+
+    private sealed record JobSource(
+        Guid Id,
+        IReadOnlyList<SkillKey> SkillKeys,
+        string Title,
+        string? DescriptionMarkdown);
 
     public async Task<IReadOnlyList<TailoredResume>?> ListForJobAsync(
         string slug,

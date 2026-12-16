@@ -30,6 +30,26 @@ public interface ITailoredResumeStore
         CancellationToken cancellationToken);
 
     /// <summary>
+    /// The prompt for the manual mode: the current base version tailored to the job by the rules,
+    /// as the person will paste it into their own assistant. Creates nothing and spends nothing.
+    /// </summary>
+    public Task<ManualPromptLookup> GetManualPromptAsync(string slug, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Asks for a tailored résumé reworded by an answer the person pasted from their own assistant.
+    /// </summary>
+    /// <remarks>
+    /// Refused when the prompt rebuilt now has another fingerprint than the one the answer was
+    /// pasted for, and when the answer holds nothing in the shape asked for. Counts toward the
+    /// daily limit; needs no model and touches no token budget.
+    /// </remarks>
+    public Task<TailoringRequest> RequestManualAsync(
+        string slug,
+        string answer,
+        string fingerprint,
+        CancellationToken cancellationToken);
+
+    /// <summary>
     /// The generations for a job, newest first, at most <paramref name="limit"/> of them;
     /// <see langword="null"/> when there is no such job.
     /// </summary>
