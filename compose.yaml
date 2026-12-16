@@ -49,6 +49,11 @@ services:
       Auth__ClientSecret: ${GITHUB_CLIENT_SECRET:?missing GITHUB_CLIENT_SECRET, copy .env.example to .env}
       # Who may sign in. Any other GitHub account is refused even after authenticating.
       Auth__AllowedEmails__0: ${ALLOWED_EMAIL:?missing ALLOWED_EMAIL, copy .env.example to .env}
+      # Whether a model is configured, and the daily token budget per person. The API refuses a
+      # model request it cannot serve or afford; only the worker talks to the model, so the
+      # model's name, address and key are not here. See docs/adr/0026.
+      Llm__Provider: ${LLM_PROVIDER:-None}
+      Llm__DailyTokenLimit: ${LLM_DAILY_TOKEN_LIMIT:-200000}
     volumes:
       # The key ring that encrypts the stored Rebase tokens. It has to outlive the container:
       # losing it does not lose the rows, it makes them undecryptable, and the user has to
@@ -87,6 +92,13 @@ services:
       DataProtection__KeysDirectory: /keys
       # Where the tailored résumé PDFs are written, for the API to serve.
       FileStorage__Root: /files
+      # The model that rewords résumé lines: None (the default, no model), Ollama, OpenAI or
+      # Anthropic. The key comes from .env and is never logged; Ollama needs none.
+      Llm__Provider: ${LLM_PROVIDER:-None}
+      Llm__Model: ${LLM_MODEL:-}
+      Llm__Endpoint: ${LLM_ENDPOINT:-}
+      Llm__ApiKey: ${LLM_API_KEY:-}
+      Llm__DailyTokenLimit: ${LLM_DAILY_TOKEN_LIMIT:-200000}
     volumes:
       # The API's key ring, mounted here as well. See the note on the api service.
       - dpkeys:/keys
