@@ -11,6 +11,9 @@ import {
   readTailored,
   readTailoredList,
   requestMessage,
+  fetchManualPrompt,
+  promptFailureMessage,
+  requestManual,
   requestTailored,
   retryAfter,
   upsert,
@@ -370,5 +373,106 @@ describe("upsert", () => {
       "Ready",
     ]);
     expect(upsert([READY], PENDING).map((row) => row.id)).toEqual([PENDING.id, READY.id]);
+  });
+});
+
+const PASTED: TailoredResume = { ...REWORDED, id: "0193b1e2-0000-7000-8000-000000000004", method: "Manual", model: null };
+
+describe("manual mode", () => {
+  it("reads a manual row and says it was reworded by the person's assistant", () => {
+    expect(readTailored(PASTED)).toEqual(PASTED);
+    expect(describeTailored(PASTED)).toContain("com seu assistente");
+    expect(describeTailored(PASTED)).toContain("3 de 4 linhas reescritas");
+  });
+
+  it("explains a row whose job changed after the paste", () => {
+    expect(describeTailored({ ...PENDING, status: "Failed", method: "Manual", failure: "SelectionChanged" })).toBe(
+      "Falhou: a vaga ou o currículo mudou depois que você colou a resposta. Copie o texto de novo.",
+    );
+  });
+
+  it("fetches the prompt with its fingerprint", async () => {
+    const fetchImpl = vi.fn(async () =>
+      new Response(JSON.stringify({ prompt: "Reescreva…", fingerprint: "0123456789abcdef" }), { status: 200 }),
+    );
+
+    await expect(fetchManualPrompt("backend-dev", fetchImpl as unknown as typeof fetch)).resolves.toEqual({
+      kind: "ready",
+      prompt: "Reescreva…",
+      fingerprint: "0123456789abcdef",
+    });
+    expect(fetchImpl.mock.calls[0]).toEqual([
+      "/api/jobs/backend-dev/tailored-resumes/prompt",
+      { cache: "no-store" },
+    ]);
+  });
+
+  it("refuses a prompt body missing either string", async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ prompt: "x" }), { status: 200 }));
+
+    await expect(fetchManualPrompt("x", fetchImpl as unknown as typeof fetch)).resolves.toEqual({
+      kind: "failed",
+      reason: "failed",
+    });
+  });
+
+  it("maps a missing job and a missing résumé", async () => {
+    const missing = vi.fn(async () => new Response(null, { status: 404 }));
+    const noResume = vi.fn(async () => new Response(null, { status: 409 }));
+
+    await expect(fetchManualPrompt("x", missing as unknown as typeof fetch)).resolves.toEqual({
+      kind: "failed",
+      reason: "missing",
+    });
+    await expect(fetchManualPrompt("x", noResume as unknown as typeof fetch)).resolves.toEqual({
+      kind: "failed",
+      reason: "noResume",
+    });
+  });
+
+  it("posts the answer and the fingerprint with the antiforgery header", async () => {
+    const fetchImpl = fetchWith(PENDING);
+
+    const result = await requestManual("backend-dev", "resposta", "0123456789abcdef", fetchImpl as unknown as typeof fetch);
+
+    expect(result).toEqual({ kind: "queued", row: PENDING });
+    const [url, init] = fetchImpl.mock.calls[1];
+    expect(url).toBe("/api/jobs/backend-dev/tailored-resumes");
+    expect((init?.headers as Record<string, string>)[CSRF_HEADER]).toBe("a-real-token");
+    expect(JSON.parse(init?.body as string)).toEqual({
+      method: "manual",
+      answer: "resposta",
+      fingerprint: "0123456789abcdef",
+    });
+  });
+
+  it("tells a stale copy and an unreadable answer apart", async () => {
+    const stale = fetchWith({ title: "The job or the résumé changed since the prompt was copied." }, { status: 409 });
+    const shape = fetchWith({ title: "The answer is not in the shape asked for." }, { status: 422 });
+    const limit = fetchWith({ title: "You have reached today's limit of tailored résumés." }, { status: 429 });
+
+    expect(await requestManual("x", "a", "0123456789abcdef", stale as unknown as typeof fetch)).toMatchObject({
+      reason: "selectionChanged",
+    });
+    expect(await requestManual("x", "a", "0123456789abcdef", shape as unknown as typeof fetch)).toMatchObject({
+      reason: "unreadableAnswer",
+    });
+    expect(await requestManual("x", "a", "0123456789abcdef", limit as unknown as typeof fetch)).toMatchObject({
+      reason: "limit",
+    });
+  });
+
+  it("words the two new refusals", () => {
+    expect(requestMessage({ kind: "failed", reason: "selectionChanged", retryAfterSeconds: null })).toBe(
+      "A vaga ou o currículo mudou depois que você copiou o texto. Copie de novo.",
+    );
+    expect(requestMessage({ kind: "failed", reason: "unreadableAnswer", retryAfterSeconds: null })).toBe(
+      "Não encontrei a resposta no formato pedido. Cole a resposta inteira do assistente.",
+    );
+  });
+
+  it("words why the prompt could not be built", () => {
+    expect(promptFailureMessage("noResume")).toBe("Salve o seu currículo antes: o texto é montado a partir dele.");
+    expect(promptFailureMessage("missing")).toBe("Esta vaga não está mais no catálogo.");
   });
 });
