@@ -202,6 +202,75 @@ public sealed class TailoredResumeTests
         Assert.Null(row.RewrittenBullets);
     }
 
+    private const string Fingerprint = "0123456789abcdef";
+
+    [Fact]
+    public void RequestManual_Keeps_TheAnswer_AndFingerprint()
+    {
+        var row = Manual();
+
+        Assert.Equal(TailoringMethod.Manual, row.Method);
+        Assert.Equal(TailoringStatus.Pending, row.Status);
+        Assert.Equal(3, row.BaseVersion);
+        Assert.Equal("{\"bullets\":[]}", row.ManualAnswer);
+        Assert.Equal(Fingerprint, row.ManualFingerprint);
+    }
+
+    [Fact]
+    public void Request_Refuses_TheManualMethod() =>
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            TailoredResume.Request(User, Job, 1, TailoringMethod.Manual, Now));
+
+    [Fact]
+    public void RequestManual_Refuses_AnEmptyAnswer() =>
+        Assert.ThrowsAny<ArgumentException>(() =>
+            TailoredResume.RequestManual(User, Job, 1, "  ", Fingerprint, Now));
+
+    [Fact]
+    public void RequestManual_Refuses_AnAnswerLongerThanTheColumn() =>
+        Assert.ThrowsAny<ArgumentException>(() =>
+            TailoredResume.RequestManual(
+                User, Job, 1, new string('a', TailoredResume.ManualAnswerMaxLength + 1), Fingerprint, Now));
+
+    [Theory]
+    [InlineData("ABCDEF0123456789")]
+    [InlineData("0123456789abcde")]
+    [InlineData("0123456789abcdeg")]
+    [InlineData("")]
+    public void RequestManual_Refuses_AFingerprintOfTheWrongShape(string fingerprint) =>
+        Assert.ThrowsAny<ArgumentException>(() =>
+            TailoredResume.RequestManual(User, Job, 1, "{}", fingerprint, Now));
+
+    [Fact]
+    public void Complete_Clears_TheManualAnswer()
+    {
+        var row = Manual();
+
+        row.Complete(Result(), "tailored/x.pdf", 10, Now, rewrittenBullets: 1);
+
+        Assert.Null(row.ManualAnswer);
+        Assert.Equal(Fingerprint, row.ManualFingerprint);
+    }
+
+    [Fact]
+    public void Fail_Clears_TheManualAnswer()
+    {
+        var row = Manual();
+
+        row.Fail(TailoringFailure.SelectionChanged, Now);
+
+        Assert.Null(row.ManualAnswer);
+        Assert.Equal(Fingerprint, row.ManualFingerprint);
+    }
+
+    [Fact]
+    public void RecordModelUse_Refuses_AManualRow() =>
+        Assert.Throws<InvalidOperationException>(() =>
+            Manual().RecordModelUse("m", 1, 1, estimated: false));
+
+    private static TailoredResume Manual() =>
+        TailoredResume.RequestManual(User, Job, 3, "{\"bullets\":[]}", Fingerprint, Now);
+
     private static TailoredResume Requested() =>
         TailoredResume.Request(User, Job, 3, TailoringMethod.Rules, Now);
 
