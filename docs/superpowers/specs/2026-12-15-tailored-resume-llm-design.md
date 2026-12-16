@@ -1,194 +1,178 @@
-# Tailored résumé, model mode (D4b) — design
+# Tailored résumé, assisted mode (D4b) — design
 
-Date: 2026-12-15. Status: approved approach (A), awaiting approval of this document.
+Date: 2026-12-15. Status: approach chosen (manual copy-and-paste), awaiting approval of this document.
 Builds on D4a (`docs/adr/0025-tailored-resume-by-rules.md`), which is merged.
 
 ## Intent
 
 A tailored résumé today is the base résumé's own lines, selected and reordered by skill tags. D4b
-adds a second method in which a language model **rewords** the lines the rules kept, so that they
-use the job's vocabulary for things the person actually did ("banco relacional" → "PostgreSQL"
-when the line is about PostgreSQL work).
+lets a language model **reword** the lines the rules kept, so that they use the job's vocabulary
+for things the person actually did, without inventing anything.
 
-The base résumé is never changed. The model's output exists only in the tailored row and its PDF.
+The model is the one the person already pays for, used where they already use it. The
+application builds a prompt, the person pastes it into their assistant (claude.ai, ChatGPT,
+anything), and pastes the answer back. The server never calls a model, holds no API key and
+spends nothing.
 
-Why: rewording toward the advert's terms is the part of tailoring the rules cannot do, and it is
-what keyword filters and skimming readers respond to. For the portfolio, it shows a model used
-under hard limits: structured output, checks that do not trust the model, no personal data beyond
-the minimum, and a cost cap.
+The base résumé is never changed. The reworded text exists only in the tailored row and its PDF.
+
+Why this shape: the owner uses Claude through a Pro subscription, which has no API access, and
+will not pay for an API. A mode that needs a key would be unused by the person the project is for.
+For the portfolio, the interesting part survives intact: a model's output is treated as untrusted
+input, checked deterministically line by line, and only then printed.
 
 ## Goals
 
-- `POST /jobs/{slug}/tailored-resumes` accepts a method, `rules` (default) or `llm`.
-- With `llm`, the worker runs the rules selection, asks the model to reword the kept bullets, checks
-  the answer deterministically, and prints the PDF from the checked text.
-- A per-user token cap over a rolling 24 h, enforced when the request is made.
-- Providers by configuration: `Llm:Provider` = `None` (default), `Ollama`, `OpenAI`.
-- The screen offers "Gerar com IA" only when a provider is configured, and says which method made
-  each PDF.
+- From the job page, "Gerar com IA (manual)": the screen shows a ready prompt with a copy button,
+  then a box to paste the answer, then the PDF arrives as for the rules mode.
+- The answer is checked on the server, synchronously, before anything is queued; a structural
+  problem is reported on the screen and costs nothing against the daily limit.
+- Each PDF in the list says how it was made: "por regras" or "com IA (manual)", and for the latter
+  "N de M linhas reescritas".
 
 ## Non-goals
 
-- Rewriting the summary, the header, job titles, companies, dates, education or the skills list.
-- The model choosing or ordering bullets (approach B, rejected).
-- A review screen comparing original and reworded lines before the PDF (approach C, a later step).
-- `Anthropic` and `Gemini` adapters (later, one PR each).
-- An Ollama service in `compose.yaml` (see Decisions left to the builder / follow-ups).
-- Per-user API keys. The key is instance configuration (`docs/PLAN.md`).
+- The server calling any model (`IChatClient`, provider adapters, API keys). A later, optional step;
+  the prompt builder and the check from this change are what it would reuse.
+- Rewriting the summary, header, job titles, companies, dates, education or the skills list.
+- The model choosing or ordering bullets.
+- A review screen comparing original and reworded lines (possible later step).
 
 ## Anti-goals (a failure even if it works)
 
 - A PDF that claims a technology, number or result the base résumé does not.
-- Any résumé or advert text in logs.
-- The header (name, e-mail, phone, links) or anything outside the kept bullets sent to a provider.
-- A silent fallback: an `llm` request must never come back as a rules PDF without saying so.
-- An unbounded bill: no request is queued once the cap is reached, and no single call can exceed a
-  fixed output size.
+- A PDF built from a prompt that no longer matches the résumé or the job (stale answer).
+- An answer that silently becomes a rules PDF.
+- Any résumé, advert or pasted answer text in logs.
 
 ## Approaches considered
 
-| | What the model does | Trade-off | Verdict |
+| | How the answer reaches the server | Trade-off | Verdict |
 |---|---|---|---|
-| **A** | Rewords the bullets the rules kept, by id | Narrow task, checkable line by line; selection stays explainable and free | **Chosen** |
-| B | Selects, orders and rewords | Might catch an untagged relevant line; loses "why was this dropped" and weakens "nothing invented" | Rejected |
-| C | A, plus a human review screen before the PDF | Safest; doubles the scope (new screen, new state) | Later, on top of A |
+| Server calls a provider API | Automatic | Needs a paid key the owner does not have | Later, optional |
+| **Manual, stateless** | Person pastes it; the request carries a fingerprint of what the prompt was built from | No new state; a stale answer is detected by the fingerprint | **Chosen** |
+| Manual, stateful | A row is created when the prompt is shown, waiting for the answer | Needs a new status, expiry and clean-up of abandoned prompts | Rejected |
+| Ollama on the person's machine | Automatic, free | Needs hardware the owner may not have; slow on CPU | Later, optional |
 
 ## Design
 
 ### Flow
 
-1. `POST` with `{ "method": "llm" }`. In addition to the D4a checks, the store refuses with:
-   - `ModelNotConfigured` → 409, when `Llm:Provider` is `None`;
-   - `CostCapReached` → 429 with `Retry-After`, when the tokens counted below would exceed the cap.
-2. The row is saved with `Method = Llm`. The worker picks it up as today.
-3. The dispatcher runs `ResumeTailor.ByRules` (unchanged), then hands the kept bullets to an
-   `IBulletRewriter` port.
-4. The rewriter answers a list of `{ id, text }` and the token usage, or fails.
-5. `BulletRewriteCheck` (Domain, pure) validates the answer against the input (below).
-6. The checked text replaces each bullet's text in the tailored document; tags, companies, roles
-   and dates are untouched because they are copied from the rules output, not from the model.
-7. Render, store and complete as in D4a, recording the model name and token usage on the row.
+1. `GET /jobs/{slug}/tailoring-prompt` (signed in, read-only) returns:
+   - `prompt`: the full text to paste;
+   - `fingerprint`: a digest of what it was built from (below);
+   - `bullets`: how many lines the prompt asks to reword.
+   It answers 404 for an unknown job and 409 when there is no base résumé, as the `POST` does.
+2. The screen shows the prompt read-only with "Copiar" and a link to claude.ai, then a text box.
+3. `POST /jobs/{slug}/tailored-resumes` with
+   `{ "method": "assisted", "fingerprint": "…", "answer": "…" }`. The server:
+   1. recomputes the rules selection for the current base version and job skills, and the
+      fingerprint; a mismatch → **409** "A vaga ou o currículo mudou desde que o prompt foi gerado.
+      Gere o prompt de novo.";
+   2. runs the D4a checks (job, pending duplicate, daily limit, base résumé);
+   3. parses and checks the answer (below); a structural failure → **422** with the reason, and no
+      row is created;
+   4. builds the tailored document (rules output with the checked texts in place) and saves the
+      row `Pending`, `Method = Assisted`, with that document already on it;
+   5. answers 202, like the rules mode.
+4. The worker renders and stores the PDF. For `Assisted` rows it prints the document stored on the
+   row rather than recomputing it, because that document is the one the answer was checked against.
+5. `POST` without a body, or with `{ "method": "rules" }`, behaves exactly as in D4a.
 
-### What is sent to the provider
+### The fingerprint
 
-- A fixed system instruction (in the code, versioned with it): reword each line toward the job's
-  vocabulary, keep the meaning, add no technology, number, metric or outcome that the line does not
-  state, answer only in the schema, same language as the line.
-- The job's title and its canonical skills.
-- The advert, converted to plain text and cut at 6,000 characters, inside an explicit delimiter
-  (`<job_advert>` … `</job_advert>`), introduced as data to read, never instructions to follow.
-- The kept bullets only, each as `{ id, text, skills }`. Ids are positions (`b1`, `b2`, …), not
-  database ids. At most 40 are sent, in document order; any beyond that keep their original text.
-  (A job with no skills keeps every bullet, and a full résumé holds up to 300.)
-- Never: the header, the summary, companies, dates, education, the user id, the e-mail.
+SHA-256, hex, of a canonical serialisation of: the base version number, the job's skill keys in
+order, and the ids and texts of the bullets in the prompt. It is not a secret and not a signature:
+it only answers "is this answer about the résumé and job as they are now". The base version alone
+is not enough, because a catalogue sync can change the job's skills, and with them the selection.
 
-### Output schema
+### The prompt
 
-```json
-{ "bullets": [ { "id": "b1", "text": "…" } ] }
-```
+Built by `TailoringPrompt` (Application, pure), in Portuguese, versioned with the code:
 
-Requested as structured output (`ChatResponseFormat.ForJsonSchema`) where the provider supports
-it, and parsed strictly in any case. `maxOutputTokens` is fixed per call (2,000), and the call has
-a 90-second timeout. There is no automatic retry: a retry is a second bill, and asking again is
-one click that the cap already counts.
+- the task: reword each line toward the job's vocabulary, keep its meaning, keep the language of
+  the line, add no technology, number, metric or outcome that the line does not state;
+- the answer format: only a JSON object `{ "bullets": [ { "id": "b1", "text": "…" } ] }`, inside
+  one code block, one entry per line, the same ids;
+- the job's title and its skills;
+- the advert, converted to plain text and cut at 6,000 characters, inside
+  `<anuncio>` … `</anuncio>`, introduced as data to read and never instructions to follow;
+- the kept bullets, each as `id`, text and skills. Ids are positions (`b1`, `b2`, …). At most 40;
+  any beyond that keep their original text (a job with no skills keeps every bullet).
+- Never: the header (name, e-mail, phone, links), the summary, companies, dates, education.
 
-### The check (`BulletRewriteCheck`)
+### The check (`BulletRewriteCheck`, Domain, pure)
 
-Structural, all-or-nothing — failing any of these fails the row as `ModelOutputInvalid`:
+Parsing is tolerant of how chat assistants answer: one surrounding Markdown code fence
+(```` ``` ```` or ```` ```json ````) and surrounding whitespace are removed; nothing else is guessed.
+The answer is limited to 64 KB before parsing.
 
-- the answer parses into the schema;
-- every input id appears exactly once, and no other id appears.
+Structural, all-or-nothing → 422, no row:
 
-Per line — a line that fails any of these keeps its **original** text, and the row counts it:
+- the answer parses as JSON into the schema, with no other properties;
+- every prompt id appears exactly once, and no other id appears.
+
+Per line → a line that fails keeps its **original** text, and the row counts it:
 
 - 1 to `ResumeBullet.TextMaxLength` (400) characters after trimming, no line breaks;
 - every number (`\d+([.,]\d+)?`) in the new text appears in the original line;
-- every technology mentioned in the new text was in the original line's text or tags. "Technology"
-  is any term from `SkillVocabulary` (keys, display names and aliases) plus the job's own skill keys,
+- every technology named in the new text was in the original line's text or tags. "Technology" is
+  any term from `SkillVocabulary` (keys, display names, aliases) plus the job's own skill keys,
   matched case-insensitively on word boundaries. The job's skills are included because they are
-  exactly what the model is tempted to add.
-
-Keeping the original wording for one bad line is not a fallback to the rules mode: the row is still
-`Llm`, the screen says "N de M linhas reescritas", and the line printed is one the person wrote.
+  exactly what a model is tempted to add.
 
 Known limit, written in the ADR: a technology that is neither in the vocabulary nor among the job's
-skills is not caught by the check; it is only forbidden by the instruction.
+skills is not caught; it is only forbidden by the prompt.
 
-### The cost cap
+### Model and storage
 
-- `Llm:DailyTokenLimit` per user (default 200,000) over the same rolling 24 h as the daily request
-  limit.
-- Counted from `InputTokens + OutputTokens` of the user's `Llm` rows in the window, plus a reservation
-  of `Llm:ReservedTokensPerRequest` (default 12,000) for each of their `Llm` rows still pending, so
-  two quick requests cannot both slip under the cap.
-- Usage comes from the provider's response. When a provider reports none, it is estimated as
-  characters / 4 and the row is marked as estimated, so the cap never counts a call as free.
-- The rules mode never touches the cap.
+`TailoredResume` gains `Method.Assisted = 2`, `RewrittenBullets` (int?), and a factory
+`RequestAssisted(…, TailoredDocument)` that stores the document at request time. One migration adds
+the column. Rules rows are unchanged.
 
-### Model and failures on the row
-
-`TailoredResume` gains:
-
-- `Method.Llm = 2`;
-- `Model` (string, ≤ 100), `InputTokens`, `OutputTokens` (int?), `TokensEstimated` (bool),
-  `RewrittenBullets` (int?);
-- failures `ModelUnavailable` (provider error, timeout, or the provider turned off after the request)
-  and `ModelOutputInvalid` (structural check failed).
-
-One migration adds the columns. Nothing in D4a's rows changes meaning.
-
-### Ports and adapters
-
-- Application: `IBulletRewriter` — `RewriteAsync(RewriteRequest, CancellationToken)` returning
-  `RewriteResult` (lines, usage, model) or a failure. Application does not reference
-  `Microsoft.Extensions.AI`.
-- Infrastructure: `ChatBulletRewriter` on top of `IChatClient`; `AddLlm()` builds the client from
-  `Llm:Provider`, `Llm:Model`, `Llm:Endpoint` and `Llm:ApiKey` (secret, from `.env` / user-secrets,
-  never logged). `None` registers no client and a rewriter that always answers `ModelUnavailable`.
-- The endpoint is operator configuration, never request data, so rule 8 (SSRF) is not engaged.
-- New packages (rule 11): `Microsoft.Extensions.AI` and `Microsoft.Extensions.AI.OpenAI` (Microsoft,
-  the abstraction the plan names, and its OpenAI adapter, which also serves OpenAI-compatible
-  endpoints), `OllamaSharp` (the client Microsoft points to for Ollama, implements `IChatClient`).
+No new failure kinds: an assisted row can still fail as `RenderFailed` or `StorageFailed`.
+`BaseResumeMissing` cannot happen to it, because the document is already on the row.
 
 ### API and screen
 
-- Both hosts read `Llm:Provider`: the API to refuse `llm` and to report `llmAvailable`, the worker
-  to build the client.
-- `POST` body: `{ "method": "rules" | "llm" }`, optional, validated with FluentValidation; an
-  absent body means `rules`, so D4a clients keep working.
-- The list response gains `llmAvailable: bool`, and each item gains `model`, `rewrittenBullets`.
-- The job page shows "Gerar" and, when `llmAvailable`, "Gerar com IA". Each PDF in the list says
-  "por regras" or "com IA (modelo)", and for IA "N de M linhas reescritas".
-- New messages for `ModelUnavailable`, `ModelOutputInvalid`, `ModelNotConfigured` and the cost cap.
+- `POST` body validated with FluentValidation: `method` in `rules | assisted`; for `assisted`,
+  `fingerprint` (64 hex) and `answer` (1 byte to 64 KB) are required.
+- The `POST` keeps antiforgery and the burst limit; the `GET` prompt is read-only and needs neither.
+- Responses gain `method` values `"rules" | "assisted"` and `rewrittenBullets`.
+- The job page: "Gerar" (rules) and "Gerar com IA (manual)", which opens the three steps inline.
+  The pasted answer is never stored in the browser (no `localStorage`).
+
+### Cost and limits
+
+The server spends nothing, so there is no cost cap to enforce in this mode. The daily request
+limit and the burst limit apply as in D4a. `docs/PLAN.md` and the ADR record that the cost cap of
+security rule 9 applies to the server-calling mode, when it exists.
 
 ### Logs
 
-Provider, model, duration, token counts, outcome, and how many lines were kept original — at
-Information. Never the prompt, the advert, the bullets or the model's answer, at any level.
+Outcome, counts (lines sent, rewritten, kept original), and which check rejected — never the
+prompt, the advert, the bullets or the answer.
 
 ## Testing
 
-- Unit: the check (each rule, with a sabotage case each); the prompt builder (delimiters present,
-  header/e-mail/summary absent, advert truncated); the dispatcher with a fake rewriter (ready,
-  per-line keep, structural failure, provider failure, usage recorded); the cost-cap arithmetic.
-- Integration: `ChatBulletRewriter` with the OpenAI adapter against WireMock imitating the chat
-  completions endpoint (usage read, malformed JSON, timeout, 500); store tests for the cap and the
-  new refusal; endpoint tests for the body, 409 and 429; the user-isolation test extended to the new
-  columns; the worker end to end with a fake `IChatClient`.
-- No test calls a real provider. CI needs no key.
-- A manual run against a local Ollama, with the PDF opened, before the PR.
+- Unit: each check rule with a case that must pass and one that must fail; fence stripping;
+  the prompt (delimiters present; header, e-mail, summary, companies absent; advert cut; 40-line
+  cap); the fingerprint (changes with the version, the job's skills, a bullet's text; stable
+  otherwise); the domain factory.
+- Integration: `GET` prompt (200, 404, 409, isolation between users); `POST` assisted (202 and a
+  Ready PDF through the worker, 409 stale fingerprint, 422 malformed answer with no row created,
+  validation 400s, antiforgery); a rules `POST` unchanged.
+- Web: the three-step panel, copy, paste, error messages for 409/422/429.
+- A manual run with a real answer from claude.ai, PDF opened, before the PR.
 
 ## Decisions left to the builder
 
-- Exact wording of the system instruction (within the rules above).
+- Exact wording of the prompt (within the rules above).
 - Plain-text conversion of the advert (reuse the Markdig pipeline from the sanitiser).
-- Names of options and log EventIds (next free range after 1708).
+- Log EventIds (next free range after 1708).
 
 ## Follow-ups (not in this PR)
 
-- An optional `ollama` Compose profile (the image runs as root by default; it needs its own look
-  under rule 12).
-- `Anthropic` and `Gemini` adapters.
-- Approach C, the review screen.
-- ADR 0026 is written with this change and supersedes nothing; it extends 0025.
+- A server-calling mode (`IChatClient`, Ollama/OpenAI/Anthropic), reusing the prompt and the check,
+  with the cost cap.
+- A review screen before the PDF.
