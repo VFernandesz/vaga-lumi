@@ -1,3 +1,5 @@
+using Vaga.Lumi.Domain.Tailoring;
+
 namespace Vaga.Lumi.Infrastructure.Llm;
 
 /// <summary>Which provider a host talks to, from <c>Llm:Provider</c>.</summary>
@@ -63,7 +65,10 @@ public sealed class LlmConnectionOptions
     public override string ToString() =>
         $"{Provider} {Model} (key {(string.IsNullOrEmpty(ApiKey) ? "absent" : "set")})";
 
-    private bool HasModel => !string.IsNullOrWhiteSpace(Model);
+    // Bounded by the column every answered row stores it in: a longer name would throw after the
+    // call had been paid for.
+    private bool HasModel =>
+        !string.IsNullOrWhiteSpace(Model) && Model.Length <= TailoredResume.ModelMaxLength;
 
     private bool TimeoutInBounds => Timeout >= TimeSpan.FromSeconds(1) && Timeout <= TimeSpan.FromMinutes(10);
 }

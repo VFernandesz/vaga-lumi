@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Vaga.Lumi.Application.Abstractions;
 using Vaga.Lumi.Application.Tailoring;
+using Vaga.Lumi.Domain.Tailoring;
 using Vaga.Lumi.Infrastructure.Llm;
 using WireMock.RequestBuilders;
 using WireMock.ResponseBuilders;
@@ -105,7 +106,7 @@ public sealed class ChatBulletRewriterTests : IAsyncLifetime
         using var body = JsonDocument.Parse(request.Body!);
         var root = body.RootElement;
         Assert.Equal("test-model", root.GetProperty("model").GetString());
-        Assert.Equal(2_000, MaxTokens(root));
+        Assert.Equal(6_000, MaxTokens(root));
         Assert.Contains("bullets", root.GetProperty("response_format").GetRawText(), StringComparison.Ordinal);
     }
 
@@ -122,14 +123,17 @@ public sealed class ChatBulletRewriterTests : IAsyncLifetime
 
         var request = Assert.Single(_server.LogEntries).RequestMessage!;
         Assert.EndsWith("/v1/messages", request.Path, StringComparison.Ordinal);
-        // The official SDK decides the header; what matters is that the configured key is the one sent.
-        Assert.True(
-            Header(request.Headers!, "x-api-key") == Key || Header(request.Headers!, "Authorization") == $"Bearer {Key}",
-            "The configured key was not sent.");
+        // The SDK documents ApiKey as sent in Authorization: Bearer (Anthropic 13.x, ClientOptions.ApiKey).
+        Assert.Equal($"Bearer {Key}", Header(request.Headers!, "Authorization"));
 
         using var body = JsonDocument.Parse(request.Body!);
-        Assert.Equal(2_000, body.RootElement.GetProperty("max_tokens").GetInt32());
+        Assert.Equal(6_000, body.RootElement.GetProperty("max_tokens").GetInt32());
         Assert.Equal("test-model", body.RootElement.GetProperty("model").GetString());
+
+        // Structured output, so the model cannot wrap the JSON in prose or a code fence.
+        var format = body.RootElement.GetProperty("output_config").GetProperty("format");
+        Assert.Equal("json_schema", format.GetProperty("type").GetString());
+        Assert.Contains("bullets", format.GetProperty("schema").GetRawText(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -182,6 +186,23 @@ public sealed class ChatBulletRewriterTests : IAsyncLifetime
         };
 
         Assert.Equal(valid, options.IsValid());
+    }
+
+    /// <summary>
+    /// The model's name is stored on every row it answers. One longer than the column would throw
+    /// after the call was paid for, so it is refused when the host starts instead.
+    /// </summary>
+    [Fact]
+    public void Options_Refuse_AModelName_LongerThanTheRowKeeps()
+    {
+        var options = new LlmConnectionOptions
+        {
+            Provider = LlmProvider.OpenAI,
+            Model = new string('m', TailoredResume.ModelMaxLength + 1),
+            ApiKey = Key,
+        };
+
+        Assert.False(options.IsValid());
     }
 
     [Fact]

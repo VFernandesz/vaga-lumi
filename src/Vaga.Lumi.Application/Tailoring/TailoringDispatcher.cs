@@ -71,8 +71,23 @@ public sealed class TailoringDispatcher
             cancellationToken.ThrowIfCancellationRequested();
 
             var row = item.Row;
-            var failure = await GenerateOneAsync(item, cancellationToken)
-                .ConfigureAwait(false);
+            TailoringFailure? failure;
+
+            try
+            {
+                failure = await GenerateOneAsync(item, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException
+                && row.Method == TailoringMethod.Llm
+                && row.Model is not null)
+            {
+                // The model was asked and paid for. Left pending, the row would be asked again at
+                // every pass, so it ends here with its usage saved, and the error still reaches
+                // the runner to be logged.
+                row.Fail(TailoringFailure.Interrupted, _time.GetUtcNow());
+                await _backlog.SaveAsync(CancellationToken.None).ConfigureAwait(false);
+                throw;
+            }
 
             if (failure is { } reason)
             {

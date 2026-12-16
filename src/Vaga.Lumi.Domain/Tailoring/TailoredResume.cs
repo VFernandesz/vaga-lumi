@@ -315,4 +315,10 @@ public enum TailoringFailure
     /// for. None of the answer is used.
     /// </summary>
     ModelOutputInvalid = 5,
+
+    /// <summary>
+    /// The model answered, then something unexpected stopped the generation. The row ends rather
+    /// than staying pending, because trying it again would pay for a second call.
+    /// </summary>
+    Interrupted = 6,
 }

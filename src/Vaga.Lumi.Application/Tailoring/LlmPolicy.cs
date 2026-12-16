@@ -27,11 +27,18 @@ public sealed class LlmPolicy
     /// <summary>Tokens one person may spend in <see cref="TailoringPolicy.Window"/>.</summary>
     public int DailyTokenLimit { get; set; } = 200_000;
 
-    /// <summary>What a pending request is assumed to cost until its real cost is known.</summary>
-    public int ReservedTokensPerRequest { get; set; } = 12_000;
+    /// <summary>
+    /// What a pending request is assumed to cost until its real cost is known: the largest prompt
+    /// (forty 400-character lines and a 6,000-character advert, about 6,500 tokens) plus the
+    /// largest answer.
+    /// </summary>
+    public int ReservedTokensPerRequest { get; set; } = 13_000;
 
-    /// <summary>The most tokens one answer may have. Forty reworded lines need far fewer.</summary>
-    public int MaxOutputTokens { get; set; } = 2_000;
+    /// <summary>
+    /// The most tokens one answer may have. Room for forty full lines in JSON: an answer cut at
+    /// this limit is invalid and still paid for.
+    /// </summary>
+    public int MaxOutputTokens { get; set; } = 6_000;
 
     /// <summary>
     /// When the next request may be made, or <see langword="null"/> when one may be made now.

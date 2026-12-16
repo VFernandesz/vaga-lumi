@@ -70,7 +70,8 @@ public static class TailoringPrompt
             [.. line.Bullet.Skills.Select(skill => skill.Value)]));
 
         var user = new StringBuilder()
-            .Append("Job title: ").Append(jobTitle).Append('\n')
+            // JSON-encoded: the title is the job's text, so it cannot start a line of its own.
+            .Append("Job title: ").Append(JsonSerializer.Serialize(jobTitle, Json)).Append('\n')
             .Append("Job skills: ").Append(string.Join(", ", jobSkills.Select(skill => skill.Value))).Append('\n')
             .Append('\n')
             .Append(Open).Append('\n')
