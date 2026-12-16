@@ -1,9 +1,12 @@
+using System.Text;
 using FluentValidation;
+using Vaga.Lumi.Application.Tailoring;
 
 namespace Vaga.Lumi.Api.Contracts;
 
 /// <summary>
-/// Accepts the two methods by their exact names, or none, which means the rules.
+/// Accepts the three methods by their exact names, or none, which means the rules; the pasted
+/// answer and its fingerprint belong to the manual method and to no other.
 /// </summary>
 /// <remarks>
 /// Exact and lower case, like every other enumerated value this API reads: a second spelling that
@@ -16,7 +19,31 @@ internal sealed class RequestTailoredResumeRequestValidator : AbstractValidator<
         RuleFor(request => request.Method)
             .Must(method => method is null
                 or RequestTailoredResumeRequest.Rules
-                or RequestTailoredResumeRequest.Llm)
-            .WithMessage($"The method must be '{RequestTailoredResumeRequest.Rules}' or '{RequestTailoredResumeRequest.Llm}'.");
+                or RequestTailoredResumeRequest.Llm
+                or RequestTailoredResumeRequest.Manual)
+            .WithMessage(
+                $"The method must be '{RequestTailoredResumeRequest.Rules}', '{RequestTailoredResumeRequest.Llm}' or '{RequestTailoredResumeRequest.Manual}'.");
+
+        When(request => request.Method == RequestTailoredResumeRequest.Manual, () =>
+        {
+            RuleFor(request => request.Answer)
+                .NotEmpty()
+                .Must(answer => answer is null || Encoding.UTF8.GetByteCount(answer) <= RewriteAnswer.MaxBytes)
+                .WithMessage($"The answer must be at most {RewriteAnswer.MaxBytes} bytes.");
+
+            RuleFor(request => request.Fingerprint)
+                .NotEmpty()
+                .Matches("^[0-9a-f]{16}$")
+                .WithMessage("The fingerprint must be the one the prompt came with.");
+        }).Otherwise(() =>
+        {
+            RuleFor(request => request.Answer)
+                .Null()
+                .WithMessage("Only the manual method takes an answer.");
+
+            RuleFor(request => request.Fingerprint)
+                .Null()
+                .WithMessage("Only the manual method takes a fingerprint.");
+        });
     }
 }

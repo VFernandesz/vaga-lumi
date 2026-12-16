@@ -10,7 +10,10 @@ namespace Vaga.Lumi.Api.Contracts;
 /// polls.
 /// </remarks>
 /// <param name="Status"><c>Pending</c>, <c>Ready</c> or <c>Failed</c>.</param>
-/// <param name="Method">How it was tailored: <c>Rules</c>, or <c>Llm</c> when a model reworded the lines.</param>
+/// <param name="Method">
+/// How it was tailored: <c>Rules</c>; <c>Llm</c> when a model reworded the lines; <c>Manual</c> when
+/// an answer pasted from the person's own assistant did.
+/// </param>
 /// <param name="BaseVersion">The base résumé version it was tailored from.</param>
 /// <param name="Matched">The job's skills the résumé showed evidence of, as skill keys.</param>
 /// <param name="KeptBullets">Lines kept from the base résumé, once ready.</param>
@@ -42,9 +45,15 @@ public sealed record TailoredResumeResponse(
 public sealed record TailoredResumeListResponse(IReadOnlyList<TailoredResumeResponse> Items, bool LlmAvailable);
 
 /// <summary>Asks for a tailored résumé. An empty body asks for the rules.</summary>
-/// <param name="Method"><c>rules</c> or <c>llm</c>; absent means <c>rules</c>.</param>
-public sealed record RequestTailoredResumeRequest(string? Method)
+/// <param name="Method"><c>rules</c>, <c>llm</c> or <c>manual</c>; absent means <c>rules</c>.</param>
+/// <param name="Answer">For <c>manual</c> only: what the person's assistant answered, as pasted.</param>
+/// <param name="Fingerprint">For <c>manual</c> only: the fingerprint of the prompt it answers.</param>
+public sealed record RequestTailoredResumeRequest(string? Method, string? Answer = null, string? Fingerprint = null)
 {
     internal const string Rules = "rules";
     internal const string Llm = "llm";
+    internal const string Manual = "manual";
 }
+
+/// <summary>The prompt to paste into one's own assistant, and the fingerprint to send back with the answer.</summary>
+public sealed record ManualPromptResponse(string Prompt, string Fingerprint);

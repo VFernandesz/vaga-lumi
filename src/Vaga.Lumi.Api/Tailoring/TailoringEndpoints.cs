@@ -25,8 +25,12 @@ internal static class TailoringEndpoints
     /// </summary>
     private const int ListLimit = 20;
 
-    /// <summary>A body that names a method and nothing else. One kilobyte is room to spare.</summary>
-    private const long MaxBodyBytes = 1024;
+    /// <summary>
+    /// A body that names a method, or a manual one with its pasted answer: an answer of the largest
+    /// size the validator accepts, every character of it escaped, still fits, so the validator — not
+    /// the transport — is what refuses an answer that is too long.
+    /// </summary>
+    private const long MaxBodyBytes = 256 * 1024;
 
     public static void MapTailoringEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -57,11 +61,22 @@ internal static class TailoringEndpoints
                 return Results.ValidationProblem(validation.ToDictionary());
             }
 
-            var method = body.Method == RequestTailoredResumeRequest.Llm
-                ? TailoringMethod.Llm
-                : TailoringMethod.Rules;
+            TailoringRequest request;
 
-            var request = await store.RequestAsync(slug, method, cancellationToken).ConfigureAwait(false);
+            if (body.Method == RequestTailoredResumeRequest.Manual)
+            {
+                request = await store
+                    .RequestManualAsync(slug, body.Answer!, body.Fingerprint!, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            else
+            {
+                var method = body.Method == RequestTailoredResumeRequest.Llm
+                    ? TailoringMethod.Llm
+                    : TailoringMethod.Rules;
+
+                request = await store.RequestAsync(slug, method, cancellationToken).ConfigureAwait(false);
+            }
 
             return request.Outcome switch
             {
@@ -101,6 +116,17 @@ internal static class TailoringEndpoints
                     "You have reached today's AI budget.",
                     "The budget counts the tokens of the last 24 hours, so it frees up as the oldest requests age out. The rules-based kind is still available."),
 
+                // 409: the copy is stale, and copying again is the way out.
+                TailoringRequestOutcome.SelectionChanged => Results.Problem(
+                    title: "The job or the résumé changed since the prompt was copied.",
+                    detail: "Copy the prompt again and ask your assistant once more.",
+                    statusCode: StatusCodes.Status409Conflict),
+
+                TailoringRequestOutcome.AnswerUnreadable => Results.Problem(
+                    title: "The answer is not in the shape asked for.",
+                    detail: "Paste the assistant's whole answer; it should hold a JSON object with a \"bullets\" list.",
+                    statusCode: StatusCodes.Status422UnprocessableEntity),
+
                 _ => throw new InvalidOperationException($"Unknown outcome {request.Outcome}."),
             };
         })
@@ -108,6 +134,43 @@ internal static class TailoringEndpoints
         .AddEndpointFilter<AntiforgeryFilter>()
         .RequireRateLimiting(RequestRateLimitPolicy)
         .WithName("RequestTailoredResume");
+
+        // The prompt for the manual mode. A read: it creates nothing and spends nothing, so copying
+        // and never pasting leaves no trace. It holds the person's own résumé lines, so it is kept
+        // out of every cache.
+        forJob.MapGet("/prompt", async (
+            string slug,
+            ITailoredResumeStore store,
+            HttpContext http,
+            CancellationToken cancellationToken) =>
+        {
+            if (JobEndpoints.TooLong(slug) is { } refusal)
+            {
+                return refusal;
+            }
+
+            var lookup = await store.GetManualPromptAsync(slug, cancellationToken).ConfigureAwait(false);
+
+            http.Response.Headers.CacheControl = "private, no-store";
+
+            return lookup.Status switch
+            {
+                ManualPromptStatus.Ready => Results.Ok(
+                    new ManualPromptResponse(lookup.Prompt!.Text, lookup.Prompt.Fingerprint)),
+
+                ManualPromptStatus.JobNotFound => Results.Problem(
+                    title: "There is no such job.",
+                    statusCode: StatusCodes.Status404NotFound),
+
+                ManualPromptStatus.NoBaseResume => Results.Problem(
+                    title: "Save your résumé first.",
+                    detail: "A tailored résumé is cut from your base résumé, and you have not saved one.",
+                    statusCode: StatusCodes.Status409Conflict),
+
+                _ => throw new InvalidOperationException($"Unknown status {lookup.Status}."),
+            };
+        })
+        .WithName("ManualTailoringPrompt");
 
         forJob.MapGet("/", async (
             string slug,
