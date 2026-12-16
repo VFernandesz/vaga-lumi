@@ -129,6 +129,21 @@ public static class SkillVocabulary
     }
 
     /// <summary>
+    /// Every spelling the table knows for each skill — the key, the display name and the aliases —
+    /// folded the way <see cref="Fold"/> folds text, for a caller looking for skills named in prose.
+    /// </summary>
+    internal static IReadOnlyList<(string Key, IReadOnlyList<string> Terms)> Spellings { get; } =
+        [.. Table.Select(entry => (
+            entry.Key,
+            (IReadOnlyList<string>)[.. new[] { entry.Key, entry.DisplayName }
+                .Concat(entry.Aliases)
+                .Select(Fold)
+                .Distinct(StringComparer.Ordinal)]))];
+
+    /// <summary>Folds prose the way the table's spellings are folded, so the two can be compared.</summary>
+    internal static string FoldText(string text) => Fold(text);
+
+    /// <summary>
     /// Trims, lower cases, drops accents and collapses internal whitespace.
     /// </summary>
     /// <remarks>
