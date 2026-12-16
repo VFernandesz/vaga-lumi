@@ -30,6 +30,9 @@ public sealed class TailoredResume : IUserOwned
     /// <summary>Long enough for any key the storage writes; a bound on the column.</summary>
     public const int FileKeyMaxLength = 200;
 
+    /// <summary>Longer than any provider's model name; a bound on the column.</summary>
+    public const int ModelMaxLength = 100;
+
     private readonly List<SkillKey> _matched = [];
 
     private TailoredResume()
@@ -98,6 +101,24 @@ public sealed class TailoredResume : IUserOwned
 
     public TailoringFailure? Failure { get; private set; }
 
+    /// <summary>The model that reworded the lines; <see langword="null"/> for the rules mode.</summary>
+    public string? Model { get; private set; }
+
+    /// <summary>Tokens sent to the model, as the provider counted them or as estimated.</summary>
+    public int? InputTokens { get; private set; }
+
+    /// <summary>Tokens the model answered with, as the provider counted them or as estimated.</summary>
+    public int? OutputTokens { get; private set; }
+
+    /// <summary>
+    /// Whether the token counts are an estimate, because the provider reported none. An estimate
+    /// is still charged against the daily budget: a call is never counted as free.
+    /// </summary>
+    public bool TokensEstimated { get; private set; }
+
+    /// <summary>How many printed lines are in the model's words rather than the person's.</summary>
+    public int? RewrittenBullets { get; private set; }
+
     /// <summary>
     /// Asks for a tailored résumé, to be generated in the background.
     /// </summary>
@@ -138,7 +159,17 @@ public sealed class TailoredResume : IUserOwned
     /// </summary>
     /// <exception cref="InvalidOperationException">When this generation is not pending.</exception>
     /// <exception cref="ArgumentException">When the key is blank or too long, or the size is not positive.</exception>
-    public void Complete(TailoredDocument result, string fileKey, long fileSize, DateTimeOffset at)
+    /// <param name="result">The résumé printed and what the tailoring did.</param>
+    /// <param name="fileKey">Where the PDF was written.</param>
+    /// <param name="fileSize">The PDF's size in bytes.</param>
+    /// <param name="at">When it was finished.</param>
+    /// <param name="rewrittenBullets">For a model row, how many lines are in the model's words.</param>
+    public void Complete(
+        TailoredDocument result,
+        string fileKey,
+        long fileSize,
+        DateTimeOffset at,
+        int? rewrittenBullets = null)
     {
         ArgumentNullException.ThrowIfNull(result);
         ArgumentException.ThrowIfNullOrWhiteSpace(fileKey);
@@ -155,7 +186,39 @@ public sealed class TailoredResume : IUserOwned
         DroppedBullets = result.Dropped;
         FileKey = fileKey;
         FileSize = fileSize;
+        RewrittenBullets = rewrittenBullets;
         CompletedAt = at;
+    }
+
+    /// <summary>
+    /// Records which model was asked and what the call cost, before the row ends either way.
+    /// </summary>
+    /// <remarks>
+    /// Called whether or not the answer turns out usable: a malformed answer was still paid for,
+    /// and the daily budget counts it.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    /// When this is not a pending model row.
+    /// </exception>
+    /// <exception cref="ArgumentException">When the model is unnamed or too long, or a count is negative.</exception>
+    public void RecordModelUse(string model, int inputTokens, int outputTokens, bool estimated)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(model);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(model.Length, ModelMaxLength, nameof(model));
+        ArgumentOutOfRangeException.ThrowIfNegative(inputTokens);
+        ArgumentOutOfRangeException.ThrowIfNegative(outputTokens);
+
+        if (Method != TailoringMethod.Llm)
+        {
+            throw new InvalidOperationException("Only a model row records a model's use.");
+        }
+
+        EnsurePending();
+
+        Model = model;
+        InputTokens = inputTokens;
+        OutputTokens = outputTokens;
+        TokensEstimated = estimated;
     }
 
     /// <summary>
@@ -211,6 +274,12 @@ public enum TailoringMethod
 {
     /// <summary>By the skill tags alone. See <see cref="ResumeTailor.ByRules"/>.</summary>
     Rules = 1,
+
+    /// <summary>
+    /// The rules' selection, with the kept lines reworded by a model and checked line by line. See
+    /// <see cref="BulletRewriteCheck"/>.
+    /// </summary>
+    Llm = 2,
 }
 
 /// <summary>Why a generation ended without a PDF.</summary>
@@ -235,4 +304,15 @@ public enum TailoringFailure
 
     /// <summary>The PDF was drawn but could not be written.</summary>
     StorageFailed = 3,
+
+    /// <summary>
+    /// The model could not be asked: the provider failed, timed out, or is no longer configured.
+    /// </summary>
+    ModelUnavailable = 4,
+
+    /// <summary>
+    /// The model answered, but not about exactly the lines it was given, or not in the shape asked
+    /// for. None of the answer is used.
+    /// </summary>
+    ModelOutputInvalid = 5,
 }

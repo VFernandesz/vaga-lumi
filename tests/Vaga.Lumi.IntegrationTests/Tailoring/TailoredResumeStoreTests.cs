@@ -302,6 +302,45 @@ public sealed class TailoredResumeStoreTests : IAsyncLifetime
         Assert.Equal(1234, stored.FileSize);
     }
 
+    /// <summary>A model row round-trips what it records about the model and what it cost.</summary>
+    [Fact]
+    public async Task A_ModelRow_RoundTrips_TheModel_TheTokens_AndTheRewrittenCount()
+    {
+        var user = await SeedUserAsync();
+        var resume = await SaveResumeAsync(user);
+        var slug = await SeedJobAsync(["postgres"]);
+        var queued = await RequestAsync(user, slug);
+        var cancellation = TestContext.Current.CancellationToken;
+        var tailored = ResumeTailor.ByRules(resume.Document, [SkillKey.From("postgres")]);
+        Guid id;
+
+        using (var context = CreateContext(user))
+        {
+            var row = TailoredResume.Request(
+                user,
+                queued.Resume!.JobId,
+                queued.Resume.BaseVersion,
+                TailoringMethod.Llm,
+                _clock.GetUtcNow());
+            id = row.Id;
+
+            row.RecordModelUse("claude-opus-5-5", 3_100, 850, estimated: true);
+            row.Complete(tailored, TailoredFileKey.For(row.Id), 99, _clock.GetUtcNow(), rewrittenBullets: 2);
+            context.TailoredResumes.Add(row);
+            await context.SaveChangesAsync(cancellation);
+        }
+
+        var stored = await GetAsync(user, id);
+
+        Assert.NotNull(stored);
+        Assert.Equal(TailoringMethod.Llm, stored.Method);
+        Assert.Equal("claude-opus-5-5", stored.Model);
+        Assert.Equal(3_100, stored.InputTokens);
+        Assert.Equal(850, stored.OutputTokens);
+        Assert.True(stored.TokensEstimated);
+        Assert.Equal(2, stored.RewrittenBullets);
+    }
+
     private async Task<TailoringRequest> RequestAsync(
         Guid user,
         string slug,

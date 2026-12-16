@@ -133,6 +133,75 @@ public sealed class TailoredResumeTests
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             Requested().Fail((TailoringFailure)99, Now));
 
+    [Fact]
+    public void A_ModelRow_Records_WhichModel_AndWhatItCost()
+    {
+        var row = TailoredResume.Request(User, Job, 3, TailoringMethod.Llm, Now);
+
+        row.RecordModelUse("claude-opus-5-5", 3_000, 900, estimated: true);
+
+        Assert.Equal("claude-opus-5-5", row.Model);
+        Assert.Equal(3_000, row.InputTokens);
+        Assert.Equal(900, row.OutputTokens);
+        Assert.True(row.TokensEstimated);
+    }
+
+    [Fact]
+    public void RecordModelUse_OnRulesRow_Throws() =>
+        Assert.Throws<InvalidOperationException>(() =>
+            Requested().RecordModelUse("m", 1, 1, estimated: false));
+
+    [Fact]
+    public void RecordModelUse_AfterCompletion_Throws()
+    {
+        var row = TailoredResume.Request(User, Job, 3, TailoringMethod.Llm, Now);
+        row.Fail(TailoringFailure.ModelUnavailable, Now);
+
+        Assert.Throws<InvalidOperationException>(() => row.RecordModelUse("m", 1, 1, estimated: false));
+    }
+
+    [Theory]
+    [InlineData(-1, 0)]
+    [InlineData(0, -1)]
+    public void RecordModelUse_NegativeTokens_Throws(int input, int output) =>
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            TailoredResume.Request(User, Job, 3, TailoringMethod.Llm, Now)
+                .RecordModelUse("m", input, output, estimated: false));
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void RecordModelUse_WithoutAModelName_Throws(string model) =>
+        Assert.ThrowsAny<ArgumentException>(() =>
+            TailoredResume.Request(User, Job, 3, TailoringMethod.Llm, Now)
+                .RecordModelUse(model, 1, 1, estimated: false));
+
+    [Fact]
+    public void RecordModelUse_WithAModelNameOverTheBound_Throws() =>
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            TailoredResume.Request(User, Job, 3, TailoringMethod.Llm, Now)
+                .RecordModelUse(new string('m', TailoredResume.ModelMaxLength + 1), 1, 1, estimated: false));
+
+    [Fact]
+    public void Complete_StoresRewrittenCount()
+    {
+        var row = TailoredResume.Request(User, Job, 3, TailoringMethod.Llm, Now);
+
+        row.Complete(Result(), "tailored/x.pdf", 10, Now, rewrittenBullets: 4);
+
+        Assert.Equal(4, row.RewrittenBullets);
+    }
+
+    [Fact]
+    public void Complete_OnRulesRow_LeavesRewrittenEmpty()
+    {
+        var row = Requested();
+
+        row.Complete(Result(), "tailored/x.pdf", 10, Now);
+
+        Assert.Null(row.RewrittenBullets);
+    }
+
     private static TailoredResume Requested() =>
         TailoredResume.Request(User, Job, 3, TailoringMethod.Rules, Now);
 
