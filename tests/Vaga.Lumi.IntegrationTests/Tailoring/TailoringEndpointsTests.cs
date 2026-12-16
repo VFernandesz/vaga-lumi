@@ -272,6 +272,103 @@ public sealed class TailoringEndpointsTests : IAsyncLifetime
         Assert.Empty(list.GetProperty("items").EnumerateArray());
     }
 
+    [Fact]
+    public async Task Post_NoBody_IsRules()
+    {
+        using var factory = Host(await SeedUserWithResumeAsync());
+        using var client = await SignedInClientAsync(factory);
+
+        using var response = await RequestAsync(client, await SeedJobAsync());
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        var body = await ReadAsync(response);
+        Assert.Equal("Rules", body.GetProperty("method").GetString());
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("model").ValueKind);
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("rewrittenBullets").ValueKind);
+    }
+
+    [Fact]
+    public async Task Post_Llm_IsAccepted_WhenAProviderIsConfigured()
+    {
+        using var factory = Host(await SeedUserWithResumeAsync());
+        using var withModel = factory.WithWebHostBuilder(builder => builder.UseSetting("Llm:Provider", "OpenAI"));
+        using var client = await SignedInClientAsync(withModel);
+
+        using var response = await RequestAsync(client, await SeedJobAsync(), "llm");
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal("Llm", (await ReadAsync(response)).GetProperty("method").GetString());
+    }
+
+    [Fact]
+    public async Task Post_Llm_WithNoProvider_IsAConflict()
+    {
+        using var factory = Host(await SeedUserWithResumeAsync());
+        using var client = await SignedInClientAsync(factory);
+
+        using var response = await RequestAsync(client, await SeedJobAsync(), "llm");
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("No model is configured on this server.", (await ReadAsync(response)).GetProperty("title").GetString());
+    }
+
+    [Fact]
+    public async Task Post_Llm_OverTheBudget_Answers_TooManyRequests_WithRetryAfter()
+    {
+        using var factory = Host(await SeedUserWithResumeAsync());
+        using var budgeted = factory.WithWebHostBuilder(builder => builder
+            .UseSetting("Llm:Provider", "OpenAI")
+            .UseSetting("Llm:DailyTokenLimit", "12000")
+            .UseSetting("Llm:ReservedTokensPerRequest", "12000"));
+        using var client = await SignedInClientAsync(budgeted);
+
+        using var first = await RequestAsync(client, await SeedJobAsync(), "llm");
+        using var second = await RequestAsync(client, await SeedJobAsync(), "llm");
+
+        Assert.Equal(HttpStatusCode.Accepted, first.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, second.StatusCode);
+        Assert.Single(second.Headers.GetValues("Retry-After"));
+        Assert.Equal("You have reached today's AI budget.", (await ReadAsync(second)).GetProperty("title").GetString());
+    }
+
+    [Theory]
+    [InlineData("""{"method":"magic"}""")]
+    [InlineData("""{"method":"LLM"}""")]
+    public async Task Post_UnknownMethod_IsABadRequest(string json)
+    {
+        using var factory = Host(await SeedUserWithResumeAsync());
+        using var client = await SignedInClientAsync(factory);
+
+        using var response = await client.PostAsync(
+            new Uri($"/jobs/{await SeedJobAsync()}/tailored-resumes", UriKind.Relative),
+            new StringContent(json, System.Text.Encoding.UTF8, "application/json"),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("None", false)]
+    [InlineData("Anthropic", true)]
+    public async Task The_List_Says_WhetherAModelIsAvailable(string? provider, bool available)
+    {
+        var user = await SeedUserWithResumeAsync();
+        using var factory = Host(user);
+        using var configured = factory.WithWebHostBuilder(builder =>
+        {
+            if (provider is not null)
+            {
+                builder.UseSetting("Llm:Provider", provider);
+            }
+        });
+        using var client = await SignedInClientAsync(configured);
+
+        var list = await GetJsonAsync(client, new Uri($"/jobs/{await SeedJobAsync()}/tailored-resumes", UriKind.Relative));
+
+        Assert.Equal(available, list.GetProperty("llmAvailable").GetBoolean());
+    }
+
     private static async Task<Guid> QueueAsync(HttpClient client, string slug)
     {
         using var response = await RequestAsync(client, slug);
@@ -304,10 +401,12 @@ public sealed class TailoringEndpointsTests : IAsyncLifetime
 
     private static Uri Pdf(Guid id) => new($"/tailored-resumes/{id}/pdf", UriKind.Relative);
 
-    private static Task<HttpResponseMessage> RequestAsync(HttpClient client, string slug) =>
+    private static Task<HttpResponseMessage> RequestAsync(HttpClient client, string slug, string? method = null) =>
         client.PostAsync(
             new Uri($"/jobs/{slug}/tailored-resumes", UriKind.Relative),
-            content: null,
+            method is null
+                ? null
+                : new StringContent($$"""{"method":"{{method}}"}""", System.Text.Encoding.UTF8, "application/json"),
             TestContext.Current.CancellationToken);
 
     private VagaLumiApiFactory Host(Guid user) => new(_connectionString, signedInAs: user);

@@ -341,10 +341,105 @@ public sealed class TailoredResumeStoreTests : IAsyncLifetime
         Assert.Equal(2, stored.RewrittenBullets);
     }
 
+    [Fact]
+    public async Task Llm_WhenNotConfigured_IsRefused()
+    {
+        var user = await SeedUserAsync();
+        await SaveResumeAsync(user);
+        var slug = await SeedJobAsync(["postgres"]);
+
+        var request = await RequestAsync(user, slug, method: TailoringMethod.Llm, llm: new LlmPolicy { Enabled = false });
+
+        Assert.Equal(TailoringRequestOutcome.ModelNotConfigured, request.Outcome);
+        Assert.Empty((await ListAsync(user, slug))!);
+    }
+
+    [Fact]
+    public async Task Llm_OverCap_IsRefused_WithWhenToComeBack()
+    {
+        var user = await SeedUserAsync();
+        await SaveResumeAsync(user);
+        var spentAt = _clock.GetUtcNow().AddHours(-1);
+        await SeedSpentModelRowAsync(user, await SeedJobAsync(["postgres"]), spentAt, tokens: 10_000);
+
+        var request = await RequestAsync(user, await SeedJobAsync(["postgres"]), method: TailoringMethod.Llm, llm: Budget);
+
+        Assert.Equal(TailoringRequestOutcome.CostCapReached, request.Outcome);
+        Assert.Equal(spentAt + TailoringPolicy.Window, request.RetryAt);
+    }
+
+    /// <summary>
+    /// Two quick requests near the cap: the first is still pending, uncharged, and its reservation
+    /// is what refuses the second.
+    /// </summary>
+    [Fact]
+    public async Task Llm_PendingReservation_Counts()
+    {
+        var user = await SeedUserAsync();
+        await SaveResumeAsync(user);
+
+        var first = await RequestAsync(user, await SeedJobAsync(["postgres"]), method: TailoringMethod.Llm, llm: Budget);
+        var second = await RequestAsync(user, await SeedJobAsync(["postgres"]), method: TailoringMethod.Llm, llm: Budget);
+
+        Assert.Equal(TailoringRequestOutcome.Queued, first.Outcome);
+        Assert.Equal(TailoringMethod.Llm, first.Resume!.Method);
+        Assert.Equal(TailoringRequestOutcome.CostCapReached, second.Outcome);
+    }
+
+    [Fact]
+    public async Task Rules_IgnoresCap()
+    {
+        var user = await SeedUserAsync();
+        await SaveResumeAsync(user);
+        await SeedSpentModelRowAsync(user, await SeedJobAsync(["postgres"]), _clock.GetUtcNow().AddHours(-1), tokens: 20_000);
+
+        var request = await RequestAsync(user, await SeedJobAsync(["postgres"]), method: TailoringMethod.Rules, llm: Budget);
+
+        Assert.Equal(TailoringRequestOutcome.Queued, request.Outcome);
+        Assert.Equal(TailoringMethod.Rules, request.Resume!.Method);
+    }
+
+    [Fact]
+    public async Task CostCap_IsPerUser()
+    {
+        var alice = await SeedUserAsync();
+        var bob = await SeedUserAsync();
+        await SaveResumeAsync(alice);
+        await SaveResumeAsync(bob);
+        await SeedSpentModelRowAsync(alice, await SeedJobAsync(["postgres"]), _clock.GetUtcNow().AddHours(-1), tokens: 20_000);
+
+        var request = await RequestAsync(bob, await SeedJobAsync(["postgres"]), method: TailoringMethod.Llm, llm: Budget);
+
+        Assert.Equal(TailoringRequestOutcome.Queued, request.Outcome);
+    }
+
+    private static LlmPolicy Budget => new()
+    {
+        Enabled = true,
+        DailyTokenLimit = 20_000,
+        ReservedTokensPerRequest = 12_000,
+    };
+
+    /// <summary>A model row that ended an hour ago having cost <paramref name="tokens"/>.</summary>
+    private async Task SeedSpentModelRowAsync(Guid user, string slug, DateTimeOffset at, int tokens)
+    {
+        using var context = CreateContext(user);
+        var job = await context.Jobs.SingleAsync(found => found.Slug == slug, TestContext.Current.CancellationToken);
+        var row = TailoredResume.Request(user, job.Id, ResumeVersion.FirstVersion, TailoringMethod.Llm, at);
+
+        row.RecordModelUse("m", tokens - 1_000, 1_000, estimated: false);
+        row.Fail(TailoringFailure.ModelOutputInvalid, at);
+        context.TailoredResumes.Add(row);
+
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
     private async Task<TailoringRequest> RequestAsync(
         Guid user,
         string slug,
-        TailoringPolicy? policy = null)
+        TailoringPolicy? policy = null,
+        TailoringMethod method = TailoringMethod.Rules,
+        LlmPolicy? llm = null)
     {
         using var context = CreateContext(user);
 
@@ -352,8 +447,9 @@ public sealed class TailoredResumeStoreTests : IAsyncLifetime
                 context,
                 new TestCurrentUser { Id = user },
                 policy ?? new TailoringPolicy(),
+                llm ?? new LlmPolicy(),
                 _clock)
-            .RequestAsync(slug, TestContext.Current.CancellationToken);
+            .RequestAsync(slug, method, TestContext.Current.CancellationToken);
     }
 
     private async Task<IReadOnlyList<TailoredResume>?> ListAsync(Guid user, string slug)
@@ -364,6 +460,7 @@ public sealed class TailoredResumeStoreTests : IAsyncLifetime
                 context,
                 new TestCurrentUser { Id = user },
                 new TailoringPolicy(),
+                new LlmPolicy(),
                 _clock)
             .ListForJobAsync(slug, 20, TestContext.Current.CancellationToken);
     }
@@ -376,6 +473,7 @@ public sealed class TailoredResumeStoreTests : IAsyncLifetime
                 context,
                 new TestCurrentUser { Id = user },
                 new TailoringPolicy(),
+                new LlmPolicy(),
                 _clock)
             .GetAsync(id, TestContext.Current.CancellationToken);
     }

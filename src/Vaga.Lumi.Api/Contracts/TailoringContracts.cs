@@ -10,13 +10,15 @@ namespace Vaga.Lumi.Api.Contracts;
 /// polls.
 /// </remarks>
 /// <param name="Status"><c>Pending</c>, <c>Ready</c> or <c>Failed</c>.</param>
-/// <param name="Method">How it was tailored. <c>Rules</c> for now.</param>
+/// <param name="Method">How it was tailored: <c>Rules</c>, or <c>Llm</c> when a model reworded the lines.</param>
 /// <param name="BaseVersion">The base résumé version it was tailored from.</param>
 /// <param name="Matched">The job's skills the résumé showed evidence of, as skill keys.</param>
 /// <param name="KeptBullets">Lines kept from the base résumé, once ready.</param>
 /// <param name="DroppedBullets">Lines left out because they spoke only of other skills.</param>
 /// <param name="FileSize">The PDF's size in bytes, once ready.</param>
 /// <param name="Failure">Why it ended without a PDF, when it did.</param>
+/// <param name="Model">The model that was asked, for a model-reworded résumé.</param>
+/// <param name="RewrittenBullets">Lines the model reworded and the check kept, once ready.</param>
 public sealed record TailoredResumeResponse(
     Guid Id,
     string Status,
@@ -28,7 +30,21 @@ public sealed record TailoredResumeResponse(
     int? KeptBullets,
     int? DroppedBullets,
     long? FileSize,
-    string? Failure);
+    string? Failure,
+    string? Model,
+    int? RewrittenBullets);
 
 /// <summary>One person's tailored résumés for one job, newest first.</summary>
-public sealed record TailoredResumeListResponse(IReadOnlyList<TailoredResumeResponse> Items);
+/// <param name="LlmAvailable">
+/// Whether this server has a model configured, so a screen offers the model-reworded kind only
+/// where asking for it can work.
+/// </param>
+public sealed record TailoredResumeListResponse(IReadOnlyList<TailoredResumeResponse> Items, bool LlmAvailable);
+
+/// <summary>Asks for a tailored résumé. An empty body asks for the rules.</summary>
+/// <param name="Method"><c>rules</c> or <c>llm</c>; absent means <c>rules</c>.</param>
+public sealed record RequestTailoredResumeRequest(string? Method)
+{
+    internal const string Rules = "rules";
+    internal const string Llm = "llm";
+}

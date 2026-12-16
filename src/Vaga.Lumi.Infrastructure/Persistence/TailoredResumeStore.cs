@@ -10,28 +10,40 @@ internal sealed class TailoredResumeStore : ITailoredResumeStore
     private readonly AppDbContext _context;
     private readonly ICurrentUser _currentUser;
     private readonly TailoringPolicy _policy;
+    private readonly LlmPolicy _llm;
     private readonly TimeProvider _time;
 
     public TailoredResumeStore(
         AppDbContext context,
         ICurrentUser currentUser,
         TailoringPolicy policy,
+        LlmPolicy llm,
         TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(currentUser);
         ArgumentNullException.ThrowIfNull(policy);
+        ArgumentNullException.ThrowIfNull(llm);
         ArgumentNullException.ThrowIfNull(time);
 
         _context = context;
         _currentUser = currentUser;
         _policy = policy;
+        _llm = llm;
         _time = time;
     }
 
-    public async Task<TailoringRequest> RequestAsync(string slug, CancellationToken cancellationToken)
+    public async Task<TailoringRequest> RequestAsync(
+        string slug,
+        TailoringMethod method,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(slug);
+
+        if (!Enum.IsDefined(method))
+        {
+            throw new ArgumentOutOfRangeException(nameof(method), method, "Unknown tailoring method.");
+        }
 
         var jobId = await JobIdAsync(slug, cancellationToken).ConfigureAwait(false);
 
@@ -71,6 +83,19 @@ internal sealed class TailoredResumeStore : ITailoredResumeStore
             return TailoringRequest.LimitReached(retryAt);
         }
 
+        if (method == TailoringMethod.Llm)
+        {
+            if (!_llm.Enabled)
+            {
+                return TailoringRequest.ModelNotConfigured;
+            }
+
+            if (await BudgetRefusedUntilAsync(since, now, cancellationToken).ConfigureAwait(false) is { } budgetAt)
+            {
+                return TailoringRequest.CostCapReached(budgetAt);
+            }
+        }
+
         // The version current now is the one tailored, even if a newer one is saved before the
         // worker gets here: what somebody asked for is the résumé they were looking at.
         var baseVersion = await _context.ResumeVersions
@@ -83,13 +108,50 @@ internal sealed class TailoredResumeStore : ITailoredResumeStore
             return TailoringRequest.NoBaseResume;
         }
 
-        var requested = TailoredResume.Request(Owner(), job, version, TailoringMethod.Rules, now);
+        var requested = TailoredResume.Request(Owner(), job, version, method, now);
 
         _context.TailoredResumes.Add(requested);
 
         await _context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         return TailoringRequest.Queued(requested);
+    }
+
+    /// <summary>
+    /// When this person's token budget opens again, or <see langword="null"/> when it covers one
+    /// more model request now.
+    /// </summary>
+    /// <remarks>
+    /// A row that ended counts what it cost; a row still pending counts its reservation, since its
+    /// cost is not known yet and two quick requests must not both slip under the cap.
+    /// </remarks>
+    private async Task<DateTimeOffset?> BudgetRefusedUntilAsync(
+        DateTimeOffset since,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var rows = await _context.TailoredResumes
+            .AsNoTracking()
+            .Where(tailored => tailored.Method == TailoringMethod.Llm && tailored.RequestedAt > since)
+            .Select(tailored => new
+            {
+                tailored.RequestedAt,
+                tailored.Status,
+                tailored.InputTokens,
+                tailored.OutputTokens,
+            })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var spent = rows
+            .Select(row => (
+                row.RequestedAt,
+                row.Status == TailoringStatus.Pending
+                    ? _llm.ReservedTokensPerRequest
+                    : (row.InputTokens ?? 0) + (row.OutputTokens ?? 0)))
+            .ToList();
+
+        return _llm.RefusedUntil(spent, now);
     }
 
     public async Task<IReadOnlyList<TailoredResume>?> ListForJobAsync(

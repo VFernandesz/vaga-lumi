@@ -20,6 +20,12 @@ public enum TailoringRequestOutcome
 
     /// <summary>The daily limit is spent; see <see cref="TailoringRequest.RetryAt"/>.</summary>
     LimitReached = 5,
+
+    /// <summary>A model was asked for, and this server has none configured.</summary>
+    ModelNotConfigured = 6,
+
+    /// <summary>The daily token budget is spent; see <see cref="TailoringRequest.RetryAt"/>.</summary>
+    CostCapReached = 7,
 }
 
 /// <summary>
@@ -47,6 +53,12 @@ public sealed record TailoringRequest(
 
     public static TailoringRequest LimitReached(DateTimeOffset retryAt) =>
         new(TailoringRequestOutcome.LimitReached, null, retryAt);
+
+    public static TailoringRequest ModelNotConfigured { get; } =
+        new(TailoringRequestOutcome.ModelNotConfigured, null, null);
+
+    public static TailoringRequest CostCapReached(DateTimeOffset retryAt) =>
+        new(TailoringRequestOutcome.CostCapReached, null, retryAt);
 }
 
 /// <summary>

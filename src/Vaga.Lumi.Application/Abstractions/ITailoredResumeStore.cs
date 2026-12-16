@@ -13,13 +13,21 @@ namespace Vaga.Lumi.Application.Abstractions;
 public interface ITailoredResumeStore
 {
     /// <summary>
-    /// Asks for a tailored résumé of the current base version for a job.
+    /// Asks for a tailored résumé of the current base version for a job, made by
+    /// <paramref name="method"/>.
     /// </summary>
     /// <remarks>
     /// Idempotent while one is waiting: a second request for a job that already has a pending
     /// generation answers with that one instead of queueing another, so a double click is one PDF.
     /// </remarks>
-    public Task<TailoringRequest> RequestAsync(string slug, CancellationToken cancellationToken);
+    /// <remarks>
+    /// A model request is also refused when no model is configured, and when this person's token
+    /// budget would not cover it; a rules request never touches the budget.
+    /// </remarks>
+    public Task<TailoringRequest> RequestAsync(
+        string slug,
+        TailoringMethod method,
+        CancellationToken cancellationToken);
 
     /// <summary>
     /// The generations for a job, newest first, at most <paramref name="limit"/> of them;
