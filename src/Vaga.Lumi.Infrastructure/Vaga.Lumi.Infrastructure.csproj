@@ -7,6 +7,10 @@
     <PackageReference Include="Microsoft.Extensions.Http" />
     <!-- Renders the tailored résumé to PDF. See docs/adr/0025. -->
     <PackageReference Include="QuestPDF" />
+    <PackageReference Include="Microsoft.Extensions.AI" />
+    <PackageReference Include="Microsoft.Extensions.AI.OpenAI" />
+    <PackageReference Include="OllamaSharp" />
+    <PackageReference Include="Anthropic" />
     <!--
       BackgroundService for the scheduled sync, and ValidateOnStart for its options. Already here
       transitively through Serilog.Extensions.Hosting; declared because this assembly names the
