@@ -69,6 +69,12 @@ internal sealed class TailoredResumeConfiguration : IEntityTypeConfiguration<Tai
         builder.Property(tailored => tailored.Model)
             .HasMaxLength(TailoredResume.ModelMaxLength);
 
+        builder.Property(tailored => tailored.ManualAnswer)
+            .HasMaxLength(TailoredResume.ManualAnswerMaxLength);
+
+        builder.Property(tailored => tailored.ManualFingerprint)
+            .HasMaxLength(TailoredResume.FingerprintLength);
+
         builder.PrimitiveCollection(tailored => tailored.Matched)
             .ElementType(element => element
                 .HasConversion<SkillKeyConverter>()

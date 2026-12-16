@@ -33,6 +33,15 @@ public sealed class TailoredResume : IUserOwned
     /// <summary>Longer than any provider's model name; a bound on the column.</summary>
     public const int ModelMaxLength = 100;
 
+    /// <summary>
+    /// The longest pasted answer kept, in characters. The answer is also held to
+    /// 64 KiB of UTF-8 before it gets here; this is the column's bound.
+    /// </summary>
+    public const int ManualAnswerMaxLength = 65_536;
+
+    /// <summary>The length of a prompt's fingerprint: lowercase hexadecimal.</summary>
+    public const int FingerprintLength = 16;
+
     private readonly List<SkillKey> _matched = [];
 
     private TailoredResume()
@@ -120,6 +129,18 @@ public sealed class TailoredResume : IUserOwned
     public int? RewrittenBullets { get; private set; }
 
     /// <summary>
+    /// The answer the person pasted from their own assistant, kept only until the row ends;
+    /// <see langword="null"/> for any other method and once the row is done.
+    /// </summary>
+    public string? ManualAnswer { get; private set; }
+
+    /// <summary>
+    /// The fingerprint of the prompt the pasted answer replies to, so the worker can tell whether
+    /// the lines it would print are still the lines that were sent.
+    /// </summary>
+    public string? ManualFingerprint { get; private set; }
+
+    /// <summary>
     /// Asks for a tailored résumé, to be generated in the background.
     /// </summary>
     /// <exception cref="ArgumentException">
@@ -144,8 +165,9 @@ public sealed class TailoredResume : IUserOwned
 
         ArgumentOutOfRangeException.ThrowIfLessThan(baseVersion, ResumeVersion.FirstVersion);
 
-        if (!Enum.IsDefined(method))
+        if (!Enum.IsDefined(method) || method == TailoringMethod.Manual)
         {
+            // A manual row without its answer could never be generated; RequestManual makes one.
             throw new ArgumentOutOfRangeException(nameof(method), method, "Unknown tailoring method.");
         }
 
@@ -164,6 +186,36 @@ public sealed class TailoredResume : IUserOwned
     /// <param name="fileSize">The PDF's size in bytes.</param>
     /// <param name="at">When it was finished.</param>
     /// <param name="rewrittenBullets">For a model row, how many lines are in the model's words.</param>
+    /// <summary>
+    /// Asks for a tailored résumé whose lines are reworded by the answer the person pasted from
+    /// their own assistant, to be checked and generated in the background.
+    /// </summary>
+    public static TailoredResume RequestManual(
+        Guid userId,
+        Guid jobId,
+        int baseVersion,
+        string answer,
+        string fingerprint,
+        DateTimeOffset at)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(answer);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(answer.Length, ManualAnswerMaxLength, nameof(answer));
+        ArgumentNullException.ThrowIfNull(fingerprint);
+
+        if (fingerprint.Length != FingerprintLength || !fingerprint.All(char.IsAsciiHexDigitLower))
+        {
+            throw new ArgumentException("A fingerprint is 16 lowercase hexadecimal characters.", nameof(fingerprint));
+        }
+
+        var row = Request(userId, jobId, baseVersion, TailoringMethod.Rules, at);
+
+        row.Method = TailoringMethod.Manual;
+        row.ManualAnswer = answer;
+        row.ManualFingerprint = fingerprint;
+
+        return row;
+    }
+
     public void Complete(
         TailoredDocument result,
         string fileKey,
@@ -187,6 +239,7 @@ public sealed class TailoredResume : IUserOwned
         FileKey = fileKey;
         FileSize = fileSize;
         RewrittenBullets = rewrittenBullets;
+        ManualAnswer = null;
         CompletedAt = at;
     }
 
@@ -236,6 +289,7 @@ public sealed class TailoredResume : IUserOwned
 
         Status = TailoringStatus.Failed;
         Failure = failure;
+        ManualAnswer = null;
         CompletedAt = at;
     }
 
@@ -280,6 +334,12 @@ public enum TailoringMethod
     /// <see cref="BulletRewriteCheck"/>.
     /// </summary>
     Llm = 2,
+
+    /// <summary>
+    /// The rules' selection, with the kept lines reworded by an answer the person pasted from their
+    /// own assistant, checked line by line like a model's.
+    /// </summary>
+    Manual = 3,
 }
 
 /// <summary>Why a generation ended without a PDF.</summary>
@@ -321,4 +381,10 @@ public enum TailoringFailure
     /// than staying pending, because trying it again would pay for a second call.
     /// </summary>
     Interrupted = 6,
+
+    /// <summary>
+    /// A pasted answer replied to a prompt that no longer matches: the job or the résumé changed
+    /// between the paste and the generation. Nothing of the answer is used.
+    /// </summary>
+    SelectionChanged = 7,
 }
