@@ -77,7 +77,7 @@ the features listed above are not. [`docs/PLAN.md`](docs/PLAN.md) tracks the six
 | A structured, versioned base resume | done |
 | A tailored resume per job, by rules, as a PDF | done |
 | Rate limit on generation: a per-user burst limit and a daily limit | done |
-| A model-tailored resume, schema-validated, with a cost ceiling | to do |
+| A model-tailored resume, schema-validated, with a cost ceiling | done |
 
 Phases 0, 1 and 2 are complete: you can sign in, store the token, and the job catalogue keeps
 itself current twice a day, scoped per user. Phase 3 is under way — the profile with weighted
@@ -123,8 +123,14 @@ and no sentence is invented. Every generation is kept with the resume version it
 "what did I send them in March" stays answerable. The PDF is served only to whoever asked for it,
 and a daily limit says when you can ask again. An emoji in the resume does not make it into the PDF
 yet: the font has no glyph for it, and the generation fails saying so rather than printing an
-empty box. The model mode, which rewrites lines inside a schema and under a cost ceiling, is what
-is left to close the phase.
+empty box.
+
+With a model configured, the page gets a second button, **Gerar com IA**. The rules choose the
+lines the same way; the model only rewords their text in the job's vocabulary, and the code checks
+each one before the PDF. A line that brings a number or a technology the original did not have
+goes back to the text you wrote, and the screen says how many were reworded. The model receives
+only those lines, the job's skills and the advert as delimited text — never your name, contact
+details, companies, dates or education. The PDF never says more than the base resume.
 
 ## How it is built
 
@@ -182,6 +188,22 @@ with `http://localhost:3000/api/auth/callback` as the callback URL, and fill the
 | `ALLOWED_EMAIL` | The only e-mail allowed to sign in. Must be **verified** on the GitHub account |
 
 Without all three the API refuses to start, on purpose: there is no default for a credential.
+
+**To generate with AI** (optional), pick a provider in `.env`. Without one the button does not
+even show, and the rules mode keeps working.
+
+| Variable | What it is |
+| --- | --- |
+| `LLM_PROVIDER` | `None` (default), `Ollama`, `OpenAI` or `Anthropic` |
+| `LLM_MODEL` | The model, for example `llama3.1:8b`, `gpt-4o-mini` or `claude-opus-5-5`. There is no default |
+| `LLM_API_KEY` | The provider's key, for OpenAI and Anthropic. Never goes into the repository or to the browser |
+| `LLM_ENDPOINT` | The address of Ollama, or of a service compatible with the OpenAI API |
+| `LLM_DAILY_TOKEN_LIMIT` | Token ceiling per person over 24 hours (default 200,000) |
+
+The calls are billed to whoever owns the key, and the ceiling is there to protect that account:
+from a bug that repeats calls, from other people on the instance and from a stolen session. Above
+it, the request is refused before it is queued, with the time you can ask again. Ollama runs
+locally, with no key and without the resume leaving the machine.
 
 `docker compose down` stops it. Outside containers: `dotnet build`, `dotnet test`,
 `dotnet run --project src/Vaga.Lumi.Api`, and `cd web && npm ci && npm run dev`.
@@ -244,6 +266,13 @@ request came from, stored and never logged. The record is written in the same tr
 change, so there is no change without a trace and no trace of a change that was rolled back, and
 the table is append-only by construction. It is personal like the others: scoped by `UserId`, with
 tests proving nobody can read or write another person's trail.
+
+**Language model.** The advert is a stranger's text and goes into the prompt as data, between
+delimiters the advert itself cannot close. The model has no tools, and the answer only counts if it
+matches a strict JSON schema. Even so the code does not trust it: each line is checked against the
+original, and new numbers or technologies are discarded. No automatic retry, bounded output per
+call and a daily ceiling per person; neither the prompt, the advert, the answer nor the key is
+logged.
 
 **Logs.** Serilog in both processes, with masking in an `ITextFormatter` that wraps another one:
 a formatter is the single point every event crosses before leaving the process, so it covers the

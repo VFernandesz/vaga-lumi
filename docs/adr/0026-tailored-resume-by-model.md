@@ -1,0 +1,150 @@
+# 0026 — The tailored résumé, reworded by a model
+
+Status: accepted · 2026-12-15
+
+## Context
+
+[ADR 0025](0025-tailored-resume-by-rules.md) shipped the rules mode: the base résumé's own lines,
+selected and reordered by skill tags, drawn by the worker. The plan's second half is a model mode:
+rewording kept lines toward the job's vocabulary ("banco relacional" → "PostgreSQL" when the line
+is about PostgreSQL work). Rules cannot do that part, and it is the part keyword filters and
+skimming readers respond to.
+
+The forces:
+
+- A model will write things the person did not do if it is allowed to. A PDF that claims a
+  technology, a number or a result the base résumé does not is the failure that matters most here,
+  even if everything else works.
+- The advert is untrusted text written by a stranger, and it goes into the prompt.
+- Every instance runs on its operator's own key. A bug that repeats calls, other people on the
+  allow-list, or a stolen session all spend that person's money.
+- Providers fail on their own schedule: a timeout, a 500, an answer with no usage numbers.
+
+This record extends 0025 and supersedes nothing.
+
+## Decision
+
+### The model rewords; the rules still choose
+
+Three approaches were considered:
+
+| | What the model does | Verdict |
+|---|---|---|
+| A | Rewords the bullets the rules kept, by id | **Chosen** |
+| B | Selects, orders and rewords | Rejected: loses "why was this dropped" and weakens "nothing invented" |
+| C | A, plus a review screen before the PDF | Later, on top of A |
+
+`TailoringMethod.Llm` runs `ResumeTailor.ByRules` first, unchanged. The kept bullets are numbered
+`b1`, `b2`, … in document order (at most 40), and only their text, their tags, the job's title, the
+job's skill keys and the advert as plain text go to the provider. The header, the summary,
+companies, roles, dates, education, the user id and the e-mail never do. The answer maps ids to new
+text; `BulletIds.Replace` puts each line back where it came from, keeping its tags. Everything else
+in the PDF is copied by code.
+
+### The advert is data, inside a fence
+
+The advert is converted to plain text with Markdig, cut at 6,000 characters and placed between
+`<job_advert>` and `</job_advert>`. Any copy of those tags inside the advert is defused to
+`<job-advert>`, so a job cannot close the fence early. The system instruction says the block is data
+and never instructions, and says not to add technologies, numbers or results. The model has no
+tools.
+
+### The answer is checked by code, not trusted
+
+The answer must be JSON matching a schema with `additionalProperties: false` at every level, at most
+64 KB, parsed strictly. The provider is asked for that schema too, but the parse does not depend on
+it.
+
+Structural failures fail the row as `ModelOutputInvalid`: an unparseable answer, a missing id, a
+repeated id, an id that was not sent.
+
+Each line is then checked on its own. A line that fails keeps its **original** text, and the row
+counts how many were reworded:
+
+- 1 to 400 characters after trimming, no line breaks;
+- every number (`\d+(?:[.,]\d+)?`) appears in the original line;
+- every technology term in the new text is backed by the original line's text or tags. A
+  technology term is any `SkillVocabulary` spelling (key, display name, alias) plus the job's own
+  skill keys, matched case-insensitively on word boundaries. The job's skills are included because
+  they are exactly what the model is tempted to add.
+
+Keeping one line's original wording is not a fallback to the rules mode. The row stays `Llm`, the
+screen says "N de M linhas reescritas", and the line printed is one the person wrote.
+
+**Known limit.** A technology that is neither in the vocabulary nor among the job's skills is not
+caught by the check. Only the instruction forbids it. Growing the vocabulary narrows the gap.
+
+### A cost cap that protects the operator's bill
+
+The cap is not a quota. It is there because the key belongs to whoever runs the instance, and it is
+what security rule 9 asks for.
+
+- `Llm:DailyTokenLimit` per person (default 200,000) over the same rolling 24 hours as the daily
+  request limit.
+- Spent tokens are the input and output tokens of the person's `Llm` rows in the window. Each of
+  their `Llm` rows still pending counts `Llm:ReservedTokensPerRequest` (default 12,000) instead, so
+  two quick requests cannot both slip under the cap.
+- It is checked when the request is made, in the API: an `llm` request over the cap answers 429
+  with `Retry-After` at the moment enough of the oldest usage ages out. The rules mode never
+  touches it.
+- Each call is bounded too: 2,000 output tokens, 90 seconds.
+
+When a provider reports no usage (some Ollama builds, some proxies), the call is estimated at
+characters / 4 and the row is marked `TokensEstimated`. A call is never counted as free.
+
+### No retries; failures belong to the row
+
+The clients are built with retries off. A timeout or a provider error fails the row as
+`ModelUnavailable`, usage is recorded (zero if nothing came back), and the next row in the batch
+still runs. A retry is the person pressing the button again, under the cap. An automatic retry
+would spend money on the operator's behalf, on the schedule of an outage.
+
+If the operator turns the provider off while `Llm` rows are pending, the worker fails those rows
+as `ModelUnavailable` rather than leaving them pending for ever.
+
+`TailoredResume` gains `Model`, `InputTokens`, `OutputTokens`, `TokensEstimated` and
+`RewrittenBullets`. One migration adds them as nullable columns, and D4a rows keep their meaning.
+
+### Providers by configuration
+
+`Llm:Provider` is `None` (the default), `Ollama`, `OpenAI` or `Anthropic`, each through
+`Microsoft.Extensions.AI`'s `IChatClient`. `Llm:Model` is required when a provider is set, and
+there is no built-in default model. The key is configuration only (`.env` or `dotnet
+user-secrets`), never in the database or in a prompt. `LlmConnectionOptions.ToString` leaves it
+out. Options are validated on start, so a provider without its key or model stops the host rather
+than failing every row.
+
+The API reads only the provider and the budget, which is all it needs to refuse a request. Only
+the worker talks to the model. The screen shows "Gerar com IA" only when the list says a model is
+available.
+
+The packages, each the provider's or Microsoft's own: `Microsoft.Extensions.AI`,
+`Microsoft.Extensions.AI.OpenAI`, `OllamaSharp` (the client Microsoft points to for Ollama) and
+`Anthropic` (the official SDK). The Anthropic SDK sends the key as `Authorization: Bearer`, not
+`x-api-key`. The tests accept either header but require the configured key.
+
+### What is never logged
+
+The prompt, the advert, the bullets, the model's answer and the key, at any level. The worker logs
+the provider, the model name, token counts and elapsed time; a failure logs the exception's type,
+never its message, which can quote the request.
+
+## Consequences
+
+- A model-reworded PDF can be wrong only in the ways the check cannot see: wording that shifts
+  emphasis, or a technology outside the vocabulary. Both are bounded to lines the person wrote
+  about.
+- The person sees what happened: which model, how many lines were reworded, and why a row failed.
+- An `llm` request costs money that a `rules` request does not, and the cap counts it before it is
+  queued.
+- Tests use fakes and WireMock. No test calls a real provider, and CI needs no key.
+
+## Next
+
+**Decided: an assisted manual mode.** The screen shows the prompt built here with a copy button.
+The person pastes it into the assistant they already use and pastes the answer back. The server
+runs the same check and prints the PDF. No key and no server spend. It is what makes the feature
+usable with a chat subscription and no API access.
+
+Also later: a `Gemini` adapter, an optional Ollama Compose profile (its image runs as root and
+needs its own look under rule 12), and approach C's review screen.

@@ -77,7 +77,7 @@ funcionalidades acima, não. O [`docs/PLAN.md`](docs/PLAN.md) acompanha as seis 
 | Currículo base estruturado e versionado | pronto |
 | Currículo adaptado por vaga, por regras, em PDF | pronto |
 | *Rate limit* na geração: rajada por usuário e limite diário | pronto |
-| Currículo adaptado por LLM, validado por esquema, com teto de custo | a fazer |
+| Currículo adaptado por LLM, validado por esquema, com teto de custo | pronto |
 
 As fases 0, 1 e 2 estão completas: dá para entrar, guardar o token, e o catálogo de vagas se
 atualiza sozinho duas vezes ao dia, isolado por usuário. A Fase 3 está em andamento — o perfil de
@@ -118,8 +118,14 @@ saem, e nada é reescrito — nenhuma experiência some e nenhuma frase é inven
 guardada com a versão do currículo de onde saiu, então "o que eu mandei para eles em março"
 continua respondível. O PDF só é servido para quem o pediu, e há um limite por dia que diz quando
 dá para pedir de novo. Emoji no currículo ainda não sai no PDF: a fonte não tem, e a geração falha
-dizendo isso em vez de imprimir um quadradinho. O modo com LLM, que reescreve as linhas dentro de
-um esquema e com teto de custo, é o que falta para fechar a fase.
+dizendo isso em vez de imprimir um quadradinho.
+
+Com um modelo configurado, a página ganha um segundo botão, **Gerar com IA**. As regras escolhem
+as linhas do mesmo jeito; o modelo só reescreve o texto delas no vocabulário da vaga, e o código
+confere cada uma antes do PDF. Uma linha que traga um número ou uma tecnologia que o original não
+tinha volta ao texto que você escreveu, e a tela diz quantas foram reescritas. Ao modelo vão só
+essas linhas, as skills da vaga e o anúncio como texto delimitado — nunca o seu nome, contato,
+empresas, datas ou formação. O PDF nunca diz mais do que o currículo base.
 
 ## Como é construído
 
@@ -175,6 +181,22 @@ Apps*) com a callback `http://localhost:3000/api/auth/callback`, e preencha no `
 | `ALLOWED_EMAIL` | O único e-mail que pode entrar. Precisa estar **verificado** na conta do GitHub |
 
 Sem as três a API nem sobe, de propósito: não há valor padrão para credencial.
+
+**Para gerar com IA** (opcional), escolha um provedor no `.env`. Sem isso o botão nem aparece e o
+modo por regras continua funcionando.
+
+| Variável | O que é |
+| --- | --- |
+| `LLM_PROVIDER` | `None` (padrão), `Ollama`, `OpenAI` ou `Anthropic` |
+| `LLM_MODEL` | O modelo, por exemplo `llama3.1:8b`, `gpt-4o-mini` ou `claude-opus-5-5`. Não há padrão |
+| `LLM_API_KEY` | A chave do provedor, para OpenAI e Anthropic. Nunca vai para o repositório nem para o navegador |
+| `LLM_ENDPOINT` | O endereço do Ollama, ou de um serviço compatível com a API da OpenAI |
+| `LLM_DAILY_TOKEN_LIMIT` | Teto de tokens por pessoa em 24 horas (padrão 200.000) |
+
+As chamadas são cobradas de quem é dono da chave, e o teto existe para proteger essa conta: de um
+bug que repita chamadas, de outras pessoas da instância e de uma sessão roubada. Acima dele, o
+pedido é recusado antes de entrar na fila, com a hora em que dá para pedir de novo. Ollama roda
+local, sem chave e sem o currículo sair da máquina.
 
 `docker compose down` derruba. Fora dos containers: `dotnet build`, `dotnet test`,
 `dotnet run --project src/Vaga.Lumi.Api` e `cd web && npm ci && npm run dev`.
@@ -236,6 +258,13 @@ onde veio a requisição, gravado e nunca logado. O registro entra na mesma tran
 modo que não existe alteração sem rastro nem rastro de alteração desfeita, e a tabela é
 *append-only* por construção. Ela é pessoal como as outras: filtro por `UserId` e teste provando
 que ninguém lê nem escreve na trilha de outro.
+
+**Modelo de linguagem.** O anúncio é texto de um estranho e entra no prompt como dado, entre
+delimitadores que o próprio anúncio não consegue fechar. O modelo não tem ferramentas, e a resposta
+só vale se casar com um esquema JSON estrito. Mesmo assim o código não confia nela: cada linha é
+conferida contra o original, e números ou tecnologias novos são descartados. Sem retentativa
+automática, saída limitada por chamada e teto diário por pessoa; nem o prompt, nem o anúncio, nem a
+resposta, nem a chave vão para o log.
 
 **Logs.** Serilog nos dois processos, e a máscara fica num `ITextFormatter` que envolve outro:
 é o único ponto por onde todo evento passa antes de sair do processo, então ela cobre a mensagem,
