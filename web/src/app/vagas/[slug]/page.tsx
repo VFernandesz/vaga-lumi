@@ -324,6 +324,7 @@ async function Detail({ params }: { params: Params }) {
         <TailoredResumes
           slug={job.slug}
           initial={tailored.kind === "list" ? tailored.items : null}
+          initialLlmAvailable={tailored.kind === "list" && tailored.llmAvailable}
         />
       </section>
 

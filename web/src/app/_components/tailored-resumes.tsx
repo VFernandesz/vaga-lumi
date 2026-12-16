@@ -12,6 +12,7 @@ import {
   requestMessage,
   requestTailored,
   upsert,
+  type RequestMethod,
   type TailoredResume,
 } from "@/lib/tailoring";
 
@@ -40,15 +41,21 @@ function when(value: string): string {
  *
  * `initial` is null when the server could not read the list. The button still
  * works then; what failed was a read, and the next poll may succeed.
+ *
+ * The model button is shown only when the server says a model is configured:
+ * a button that can only answer "no model here" is worse than no button.
  */
 export function TailoredResumes({
   slug,
   initial,
+  initialLlmAvailable,
 }: {
   slug: string;
   initial: TailoredResume[] | null;
+  initialLlmAvailable: boolean;
 }) {
   const [items, setItems] = useState<TailoredResume[]>(initial ?? []);
+  const [llmAvailable, setLlmAvailable] = useState(initialLlmAvailable);
   const [unreadable, setUnreadable] = useState(initial === null);
   const [message, setMessage] = useState<string | null>(null);
   const [polls, setPolls] = useState(0);
@@ -59,6 +66,7 @@ export function TailoredResumes({
 
     if (result.kind === "list") {
       setItems(result.items);
+      setLlmAvailable(result.llmAvailable);
       setUnreadable(false);
     }
   }, [slug]);
@@ -82,11 +90,11 @@ export function TailoredResumes({
     return () => clearTimeout(timer);
   }, [waiting, polls, refresh]);
 
-  function generate() {
+  function generate(method: RequestMethod) {
     startTransition(async () => {
       setMessage(null);
 
-      const result = await requestTailored(slug);
+      const result = await requestTailored(slug, method);
 
       if (result.kind === "failed") {
         setMessage(requestMessage(result));
@@ -107,18 +115,32 @@ export function TailoredResumes({
     <div className="flex flex-col gap-4">
       <p className="text-sm text-slate-600">
         Um PDF do seu currículo com as linhas que falam das skills desta vaga primeiro e as que
-        falam só de outras deixadas de fora. Nada é reescrito: só selecionado e reordenado.
+        falam só de outras deixadas de fora. Por regras, nada é reescrito: só selecionado e
+        reordenado.
+        {llmAvailable
+          ? " Com IA, o modelo configurado reescreve essas linhas para a vaga, sem inventar números nem tecnologias: a linha que não passa na verificação volta ao texto original."
+          : null}
       </p>
 
       <div className="flex flex-wrap items-center gap-3">
         <button
           type="button"
-          onClick={generate}
+          onClick={() => generate("rules")}
           disabled={pending || waiting}
           className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-60"
         >
           {waiting ? "Gerando…" : "Gerar currículo para esta vaga"}
         </button>
+        {llmAvailable ? (
+          <button
+            type="button"
+            onClick={() => generate("llm")}
+            disabled={pending || waiting}
+            className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-900 hover:bg-slate-50 disabled:opacity-60"
+          >
+            Gerar com IA
+          </button>
+        ) : null}
         {message === null ? null : (
           <p role="alert" className="text-sm text-amber-700">
             {message}
