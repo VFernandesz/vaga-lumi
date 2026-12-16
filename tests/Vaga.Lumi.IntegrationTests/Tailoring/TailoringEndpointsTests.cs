@@ -331,6 +331,162 @@ public sealed class TailoringEndpointsTests : IAsyncLifetime
         Assert.Equal("You have reached today's AI budget.", (await ReadAsync(second)).GetProperty("title").GetString());
     }
 
+    [Fact]
+    public async Task Prompt_Returns_TextAndFingerprint()
+    {
+        using var factory = Host(await SeedUserWithResumeAsync());
+        using var client = await SignedInClientAsync(factory);
+
+        using var response = await client.GetAsync(PromptRoute(await SeedJobAsync()), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl!.Private);
+        Assert.True(response.Headers.CacheControl.NoStore);
+        var body = await ReadAsync(response);
+        Assert.Contains("Migrei o monólito", body.GetProperty("prompt").GetString(), StringComparison.Ordinal);
+        Assert.Matches("^[0-9a-f]{16}$", body.GetProperty("fingerprint").GetString());
+    }
+
+    [Fact]
+    public async Task Prompt_Answers404_ForNoJob()
+    {
+        using var factory = Host(await SeedUserWithResumeAsync());
+        using var client = await SignedInClientAsync(factory);
+
+        using var response = await client.GetAsync(PromptRoute("no-such-job"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Prompt_Answers409_WithoutAResume()
+    {
+        using var factory = Host(await SeedUserAsync());
+        using var client = await SignedInClientAsync(factory);
+
+        using var response = await client.GetAsync(PromptRoute(await SeedJobAsync()), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("Save your résumé first.", (await ReadAsync(response)).GetProperty("title").GetString());
+    }
+
+    [Fact]
+    public async Task Prompt_RequiresSignIn()
+    {
+        using var factory = new VagaLumiApiFactory(VagaLumiApiFactory.UnreachableDatabase);
+        using var client = Client(factory);
+
+        using var response = await client.GetAsync(PromptRoute("any"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Manual_Paste_Answers202()
+    {
+        using var factory = Host(await SeedUserWithResumeAsync());
+        using var client = await SignedInClientAsync(factory);
+        var slug = await SeedJobAsync();
+        var fingerprint = await FingerprintAsync(client, slug);
+
+        using var response = await PasteAsync(client, slug, "```json\n" + PastedAnswer + "\n```", fingerprint);
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal("Manual", (await ReadAsync(response)).GetProperty("method").GetString());
+    }
+
+    [Fact]
+    public async Task Manual_Paste_Answers409_WithTheSelectionTitle()
+    {
+        using var factory = Host(await SeedUserWithResumeAsync());
+        using var client = await SignedInClientAsync(factory);
+
+        using var response = await PasteAsync(client, await SeedJobAsync(), PastedAnswer, "0000000000000000");
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal(
+            "The job or the résumé changed since the prompt was copied.",
+            (await ReadAsync(response)).GetProperty("title").GetString());
+    }
+
+    [Fact]
+    public async Task Manual_Paste_Answers422_WithTheShapeTitle()
+    {
+        using var factory = Host(await SeedUserWithResumeAsync());
+        using var client = await SignedInClientAsync(factory);
+        var slug = await SeedJobAsync();
+
+        using var response = await PasteAsync(client, slug, "não sei", await FingerprintAsync(client, slug));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal(
+            "The answer is not in the shape asked for.",
+            (await ReadAsync(response)).GetProperty("title").GetString());
+    }
+
+    [Fact]
+    public async Task Manual_Paste_WithoutAntiforgery_Answers400()
+    {
+        var user = await SeedUserWithResumeAsync();
+        using var factory = Host(user);
+        using var client = Client(factory);
+
+        using var response = await PasteAsync(client, await SeedJobAsync(), PastedAnswer, "0123456789abcdef");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+        using var context = Context(user);
+        Assert.Equal(0, await context.TailoredResumes.CountAsync(TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>The largest answer accepted, escaped to nearly twice its size, still fits the body limit.</summary>
+    [Fact]
+    public async Task Manual_Paste_OfTheLargestAnswer_FitsTheBodyLimit()
+    {
+        using var factory = Host(await SeedUserWithResumeAsync());
+        using var client = await SignedInClientAsync(factory);
+        var slug = await SeedJobAsync();
+        var answer = "{" + new string('"', 65_534) + "}";
+
+        using var response = await PasteAsync(client, slug, answer, await FingerprintAsync(client, slug));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("""{"method":"manual","fingerprint":"0123456789abcdef"}""")]
+    [InlineData("""{"method":"manual","answer":"{}"}""")]
+    [InlineData("""{"method":"manual","answer":"{}","fingerprint":"0123456789ABCDEF"}""")]
+    [InlineData("""{"method":"manual","answer":"","fingerprint":"0123456789abcdef"}""")]
+    [InlineData("""{"method":"rules","answer":"{}"}""")]
+    [InlineData("""{"method":"llm","fingerprint":"0123456789abcdef"}""")]
+    [InlineData("""{"answer":"{}","fingerprint":"0123456789abcdef"}""")]
+    public async Task Manual_Fields_AreValidated(string json)
+    {
+        using var factory = Host(await SeedUserWithResumeAsync());
+        using var client = await SignedInClientAsync(factory);
+
+        using var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+        using var response = await client.PostAsync(
+            new Uri($"/jobs/{await SeedJobAsync()}/tailored-resumes", UriKind.Relative),
+            content,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Manual_Answer_OverTheByteLimit_IsABadRequest()
+    {
+        using var factory = Host(await SeedUserWithResumeAsync());
+        using var client = await SignedInClientAsync(factory);
+
+        // 32,769 characters, 65,538 bytes of UTF-8: under the column, over the byte limit.
+        using var response = await PasteAsync(client, await SeedJobAsync(), new string('ç', 32_769), "0123456789abcdef");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     [Theory]
     [InlineData("""{"method":"magic"}""")]
     [InlineData("""{"method":"LLM"}""")]
@@ -398,6 +554,26 @@ public sealed class TailoringEndpointsTests : IAsyncLifetime
             DateTimeOffset.UtcNow);
 
         await context.SaveChangesAsync(cancellation);
+    }
+
+    private const string PastedAnswer = """{"bullets":[{"id":"b1","text":"Migrei o monólito para PostgreSQL"}]}""";
+
+    private static Uri PromptRoute(string slug) => new($"/jobs/{slug}/tailored-resumes/prompt", UriKind.Relative);
+
+    private static async Task<string> FingerprintAsync(HttpClient client, string slug) =>
+        (await GetJsonAsync(client, PromptRoute(slug))).GetProperty("fingerprint").GetString()!;
+
+    private static async Task<HttpResponseMessage> PasteAsync(HttpClient client, string slug, string answer, string fingerprint)
+    {
+        using var content = new StringContent(
+            JsonSerializer.Serialize(new { method = "manual", answer, fingerprint }),
+            System.Text.Encoding.UTF8,
+            "application/json");
+
+        return await client.PostAsync(
+            new Uri($"/jobs/{slug}/tailored-resumes", UriKind.Relative),
+            content,
+            TestContext.Current.CancellationToken);
     }
 
     private static Uri Pdf(Guid id) => new($"/tailored-resumes/{id}/pdf", UriKind.Relative);
