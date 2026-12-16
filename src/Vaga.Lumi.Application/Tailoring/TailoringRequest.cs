@@ -56,7 +56,16 @@ public sealed record TailoringRequest(
 /// <param name="JobSkills">
 /// The job's canonical skills. Never missing: the row's foreign key keeps the job there.
 /// </param>
-public sealed record PendingTailoring(TailoredResume Row, IReadOnlyList<SkillKey> JobSkills);
+/// <param name="JobTitle">The job's title, for a model prompt.</param>
+/// <param name="AdvertText">
+/// The advert as plain text, already cut to <see cref="TailoringPrompt.AdvertMaxLength"/>;
+/// <see langword="null"/> when the job has none.
+/// </param>
+public sealed record PendingTailoring(
+    TailoredResume Row,
+    IReadOnlyList<SkillKey> JobSkills,
+    string JobTitle,
+    string? AdvertText);
 
 /// <summary>What one pass did for one account.</summary>
 /// <param name="Ready">Generations that produced a PDF.</param>

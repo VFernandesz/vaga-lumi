@@ -36,12 +36,12 @@ internal sealed class TailoringBacklog : ITailoringBacklog
             // Oldest first, the id breaking ties, for the reason the interest outbox gives: a
             // batch limit over an unstable order keeps returning a different arbitrary half.
             orderby tailored.RequestedAt, tailored.Id
-            select new { Tailored = tailored, job.SkillKeys })
+            select new { Tailored = tailored, job.SkillKeys, job.Title })
             .Take(limit)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        return [.. rows.Select(row => new PendingTailoring(row.Tailored, row.SkillKeys))];
+        return [.. rows.Select(row => new PendingTailoring(row.Tailored, row.SkillKeys, row.Title, null))];
     }
 
     public Task SaveAsync(CancellationToken cancellationToken) =>

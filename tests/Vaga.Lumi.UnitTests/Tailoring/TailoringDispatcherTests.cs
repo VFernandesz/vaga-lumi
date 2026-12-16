@@ -197,7 +197,7 @@ public sealed class TailoringDispatcherTests
         public TailoredResume Pending(int baseVersion, IReadOnlyList<SkillKey> jobSkills)
         {
             var row = TailoredResume.Request(User, Job, baseVersion, TailoringMethod.Rules, Now);
-            Backlog.Rows.Add(new PendingTailoring(row, jobSkills));
+            Backlog.Rows.Add(new PendingTailoring(row, jobSkills, "Dev", null));
 
             return row;
         }
