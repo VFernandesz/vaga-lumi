@@ -1,7 +1,7 @@
 # Tailored résumé, model mode (D4b) — design
 
-Date: 2026-12-15. Status: approved approach (A), awaiting approval of this document. A manual copy-and-paste
-variant was considered and set aside, to keep to `docs/PLAN.md`.
+Date: 2026-12-15. Status: approved approach (A), awaiting approval of this document. The manual copy-and-paste
+mode is also decided: it is the next step after this one (see Follow-ups), not an alternative to it.
 Builds on D4a (`docs/adr/0025-tailored-resume-by-rules.md`), which is merged.
 
 ## Intent
@@ -202,6 +202,14 @@ Information. Never the prompt, the advert, the bullets or the model's answer, at
 
 ## Follow-ups (not in this PR)
 
+- **Next, decided: an assisted manual mode.** The screen shows the prompt built here with a copy
+  button; the person pastes it into the assistant they already use (claude.ai, ChatGPT) and pastes
+  the answer back; the server runs the same check and prints the PDF. No key, no server spend. It
+  is what makes the feature usable for someone with a chat subscription and no API access, the
+  owner included. Design notes already agreed: a fingerprint of the résumé and job the prompt was
+  built from, so a stale answer is refused (409); a malformed answer is reported (422) and creates
+  no row; one surrounding Markdown code fence is tolerated; the checked document is stored on the
+  row at request time and the worker only renders it.
 - An optional `ollama` Compose profile (the image runs as root by default; it needs its own look
   under rule 12).
 - A `Gemini` adapter.
