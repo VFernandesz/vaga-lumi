@@ -51,4 +51,37 @@ public sealed class RewriteAnswerTests
         Assert.False(item.GetProperty("additionalProperties").GetBoolean());
         Assert.Equal(["id", "text"], item.GetProperty("required").EnumerateArray().Select(name => name.GetString()));
     }
+
+    [Fact]
+    public void Extract_Takes_TheFirstFencedBlock()
+    {
+        const string answer = "Aqui está:\r\n```JSON\r\n{\"bullets\":[]}\r\n```\r\nSe quiser {ajustes}, diga.";
+
+        Assert.Empty(RewriteAnswer.Parse(RewriteAnswer.Extract(answer))!);
+    }
+
+    [Fact]
+    public void Extract_Takes_AFenceWithoutLanguage()
+    {
+        const string answer = "```\n{\"bullets\":[{\"id\":\"b1\",\"text\":\"x\"}]}\n```";
+
+        Assert.Single(RewriteAnswer.Parse(RewriteAnswer.Extract(answer))!);
+    }
+
+    [Fact]
+    public void Extract_Falls_Back_ToTheBraceSpan() =>
+        Assert.Empty(RewriteAnswer.Parse(RewriteAnswer.Extract("Resultado: {\"bullets\":[]} pronto"))!);
+
+    [Fact]
+    public void Extract_Leaves_PlainJson_AsItIs() =>
+        Assert.Equal("{\"bullets\":[]}", RewriteAnswer.Extract("  {\"bullets\":[]}\n"));
+
+    [Fact]
+    public void Extract_Does_Not_Loosen_TheShape() =>
+        Assert.Null(RewriteAnswer.Parse(RewriteAnswer.Extract(
+            "```json\n{\"bullets\":[],\"note\":\"oi\"}\n```")));
+
+    [Fact]
+    public void Extract_Of_TextWithoutJson_IsNotAnAnswer() =>
+        Assert.Null(RewriteAnswer.Parse(RewriteAnswer.Extract("não sei")));
 }

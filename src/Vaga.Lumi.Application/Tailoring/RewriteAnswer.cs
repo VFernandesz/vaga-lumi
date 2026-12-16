@@ -41,6 +41,39 @@ public static class RewriteAnswer
         }
         """;
 
+    /// <summary>
+    /// The JSON inside an answer pasted from a chat assistant: the body of the first fenced code
+    /// block, or else the span from the first <c>{</c> to the last <c>}</c>, or else the text
+    /// itself.
+    /// </summary>
+    /// <remarks>
+    /// Only the envelope is forgiven. What comes out still goes through <see cref="Parse"/>, as
+    /// strictly as a model's answer does; a fence is looked for first because the sentence after
+    /// one may itself hold a brace.
+    /// </remarks>
+    public static string Extract(string answer)
+    {
+        ArgumentNullException.ThrowIfNull(answer);
+
+        var lines = answer.ReplaceLineEndings("\n").Split('\n');
+        var open = Array.FindIndex(lines, line => line.TrimStart().StartsWith("```", StringComparison.Ordinal));
+
+        if (open >= 0)
+        {
+            var close = Array.FindIndex(lines, open + 1, line => line.TrimStart().StartsWith("```", StringComparison.Ordinal));
+
+            if (close > open)
+            {
+                return string.Join('\n', lines[(open + 1)..close]).Trim();
+            }
+        }
+
+        var first = answer.IndexOf('{', StringComparison.Ordinal);
+        var last = answer.LastIndexOf('}');
+
+        return first >= 0 && last > first ? answer[first..(last + 1)] : answer.Trim();
+    }
+
     /// <summary>The lines in the answer, or <see langword="null"/> when it is not in the shape asked for.</summary>
     public static IReadOnlyList<RewriteLine>? Parse(string answer)
     {
