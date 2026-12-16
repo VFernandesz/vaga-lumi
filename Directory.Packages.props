@@ -137,6 +137,24 @@
     <PackageVersion Include="QuestPDF" Version="2026.9.2" />
   </ItemGroup>
 
+  <!--
+    The model mode of the tailored résumé talks to a provider through IChatClient, the abstraction
+    docs/PLAN.md names, so the use case never depends on one vendor. Each operator picks a provider
+    and brings their own key (docs/adr/0026).
+    - Microsoft.Extensions.AI: the IChatClient pipeline and structured-output helpers (Microsoft).
+    - Microsoft.Extensions.AI.OpenAI: Microsoft's adapter over the official OpenAI client; it also
+      reaches OpenAI-compatible endpoints (OpenRouter, Groq, LM Studio).
+    - OllamaSharp: the Ollama client Microsoft points to; implements IChatClient, for a local model
+      with no key and no data leaving the machine.
+    - Anthropic: the official Anthropic SDK (Apache-2.0), which exposes an IChatClient.
+  -->
+  <ItemGroup Label="LLM">
+    <PackageVersion Include="Microsoft.Extensions.AI" Version="11.1.0" />
+    <PackageVersion Include="Microsoft.Extensions.AI.OpenAI" Version="11.1.0" />
+    <PackageVersion Include="OllamaSharp" Version="5.5.3" />
+    <PackageVersion Include="Anthropic" Version="13.21.0" />
+  </ItemGroup>
+
   <!-- xUnit v3 on Microsoft.Testing.Platform: no VSTest adapter, no coverlet collector. See dotnet.config. -->
   <ItemGroup Label="Testing">
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />
