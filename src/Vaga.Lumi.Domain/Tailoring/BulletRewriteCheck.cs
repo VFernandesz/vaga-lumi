@@ -158,7 +158,7 @@ public static partial class BulletRewriteCheck
 
         terms.AddRange(jobSkills
             .Where(skill => !known.Contains(skill.Value))
-            .Select(skill => (skill.Value, (IReadOnlyList<string>)[SkillVocabulary.FoldText(skill.Value)])));
+            .Select<SkillKey, (string, IReadOnlyList<string>)>(skill => (skill.Value, [SkillVocabulary.FoldText(skill.Value)])));
 
         return terms;
     }

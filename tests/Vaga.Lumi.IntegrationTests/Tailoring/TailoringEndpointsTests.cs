@@ -339,9 +339,10 @@ public sealed class TailoringEndpointsTests : IAsyncLifetime
         using var factory = Host(await SeedUserWithResumeAsync());
         using var client = await SignedInClientAsync(factory);
 
+        using var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
         using var response = await client.PostAsync(
             new Uri($"/jobs/{await SeedJobAsync()}/tailored-resumes", UriKind.Relative),
-            new StringContent(json, System.Text.Encoding.UTF8, "application/json"),
+            content,
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -401,13 +402,17 @@ public sealed class TailoringEndpointsTests : IAsyncLifetime
 
     private static Uri Pdf(Guid id) => new($"/tailored-resumes/{id}/pdf", UriKind.Relative);
 
-    private static Task<HttpResponseMessage> RequestAsync(HttpClient client, string slug, string? method = null) =>
-        client.PostAsync(
+    private static async Task<HttpResponseMessage> RequestAsync(HttpClient client, string slug, string? method = null)
+    {
+        using var content = method is null
+            ? null
+            : new StringContent($$"""{"method":"{{method}}"}""", System.Text.Encoding.UTF8, "application/json");
+
+        return await client.PostAsync(
             new Uri($"/jobs/{slug}/tailored-resumes", UriKind.Relative),
-            method is null
-                ? null
-                : new StringContent($$"""{"method":"{{method}}"}""", System.Text.Encoding.UTF8, "application/json"),
+            content,
             TestContext.Current.CancellationToken);
+    }
 
     private VagaLumiApiFactory Host(Guid user) => new(_connectionString, signedInAs: user);
 
