@@ -65,11 +65,11 @@ closes a project cycle. The tests cover what MSBuild cannot see, such as `Api �
 
 | Project | Today | Planned |
 | --- | --- | --- |
-| `Vaga.Lumi.Domain` | `User`, `UserSession`, `ProviderCredential`, `ProviderToken`, `AuditLog`, `Job`, `SyncRun`, `CatalogJob`, `Profile`, `ProfileSkill`, `SkillKey`, `SkillVocabulary`, `IUserOwned`, `JobScorer`, `MatchScore`, `JobMatch`, `JobInterest`, `JobInterestEvent`, `PipelineStage`, `PipelineOutcome`, `ResumeVersion`, `ResumeDocument`, `YearMonth`, `ResumeTailor`, `TailoredResume`, `BulletIds`, `BulletRewriteCheck` | the manual (copy-and-paste) tailoring |
-| `Vaga.Lumi.Application` | the ports (`ICurrentUser`, `IRebaseCatalog`, `ICatalogSource`, `ISyncLock`, `ICatalogSyncTargets`, `IMarkdownSanitizer`, `IProfileStore`, `IJobMatchStore`, `IJobListStore`, `IJobDetailStore`, `IJobInterestStore`, `IInterestOutbox`, `IInterestPublisher`, `IRebaseInterests`, `IPipelineStore`, `IResumeStore`, `ITailoredResumeStore`, `ITailoringBacklog`, `IResumeRenderer`, `IFileStorage`, `IBulletRewriter`, …), the `CatalogSynchronizer`, `JobMatcher`, `JobReader`, `InterestDispatcher` and `TailoringDispatcher` use cases, the `PipelineBoard` read model, `SyncSchedule`, `InterestDeliveryPolicy`, `TailoringPolicy` and `LlmPolicy`, the rewording prompt and its answer parser | more use cases, DTOs, FluentValidation validators |
-| `Vaga.Lumi.Infrastructure` | `AppDbContext` with `UserId` scoping, fourteen migrations, the masking log set-up, the Rebase clients with Polly and the shared call budget, the catalogue, profile, match, job list, job detail, job interest, pipeline, résumé, tailored résumé and outbox stores, the scheduled sync, the hidden-job delivery pass and the tailoring pass with their advisory locks, the recalculation that follows a round, the advert sanitiser, the QuestPDF renderer, `LocalFileStorage`, the `IChatClient` factory for Ollama, OpenAI and Anthropic and the rewriter on top of it | a Gemini adapter |
-| `Vaga.Lumi.Api` | GitHub OAuth with a server-side session, antiforgery, `/me/credentials/rebase`, `/me/profile`, `/me/resume`, `/jobs`, `/jobs/{slug}`, the four decision routes, `/jobs/{slug}/stage`, `/jobs/{slug}/events`, `/pipeline`, `/jobs/{slug}/tailored-resumes`, `/tailored-resumes/{id}` and its PDF, rate limiting on login and on tailoring, the token budget on model tailoring, health probes, `ProblemDetails`, forwarded headers, OpenAPI | the manual tailoring routes |
-| `Vaga.Lumi.Worker` | host that composes the infrastructure, the twice-daily catalogue sync with the recalculation after it, the poll that forwards hidden jobs to the provider, and the poll that draws tailored résumés, by rules or reworded by the configured model | — |
+| `Vaga.Lumi.Domain` | `User`, `UserSession`, `ProviderCredential`, `ProviderToken`, `AuditLog`, `Job`, `SyncRun`, `CatalogJob`, `Profile`, `ProfileSkill`, `SkillKey`, `SkillVocabulary`, `IUserOwned`, `JobScorer`, `MatchScore`, `JobMatch`, `JobInterest`, `JobInterestEvent`, `PipelineStage`, `PipelineOutcome`, `ResumeVersion`, `ResumeDocument`, `YearMonth`, `ResumeTailor`, `TailoredResume`, `BulletIds`, `BulletRewriteCheck` | — |
+| `Vaga.Lumi.Application` | the ports (`ICurrentUser`, `IRebaseCatalog`, `ICatalogSource`, `ISyncLock`, `ICatalogSyncTargets`, `IMarkdownSanitizer`, `IProfileStore`, `IJobMatchStore`, `IJobListStore`, `IJobDetailStore`, `IJobInterestStore`, `IInterestOutbox`, `IInterestPublisher`, `IRebaseInterests`, `IPipelineStore`, `IResumeStore`, `ITailoredResumeStore`, `ITailoringBacklog`, `IResumeRenderer`, `IFileStorage`, `IBulletRewriter`, …), the `CatalogSynchronizer`, `JobMatcher`, `JobReader`, `InterestDispatcher` and `TailoringDispatcher` use cases, the `PipelineBoard` read model, `SyncSchedule`, `InterestDeliveryPolicy`, `TailoringPolicy` and `LlmPolicy`, the rewording prompt, its paste-ready form with a fingerprint (`ManualPrompt`) and its answer parser | more use cases, DTOs, FluentValidation validators |
+| `Vaga.Lumi.Infrastructure` | `AppDbContext` with `UserId` scoping, sixteen migrations, the masking log set-up, the Rebase clients with Polly and the shared call budget, the catalogue, profile, match, job list, job detail, job interest, pipeline, résumé, tailored résumé and outbox stores, the scheduled sync, the hidden-job delivery pass and the tailoring pass with their advisory locks, the recalculation that follows a round, the advert sanitiser, the QuestPDF renderer, `LocalFileStorage`, the `IChatClient` factory for Ollama, OpenAI and Anthropic and the rewriter on top of it | a Gemini adapter |
+| `Vaga.Lumi.Api` | GitHub OAuth with a server-side session, antiforgery, `/me/credentials/rebase`, `/me/profile`, `/me/resume`, `/jobs`, `/jobs/{slug}`, the four decision routes, `/jobs/{slug}/stage`, `/jobs/{slug}/events`, `/pipeline`, `/jobs/{slug}/tailored-resumes`, `/jobs/{slug}/tailored-resumes/prompt`, `/tailored-resumes/{id}` and its PDF, rate limiting on login and on tailoring, the token budget on model tailoring, health probes, `ProblemDetails`, forwarded headers, OpenAPI | — |
+| `Vaga.Lumi.Worker` | host that composes the infrastructure, the twice-daily catalogue sync with the recalculation after it, the poll that forwards hidden jobs to the provider, and the poll that draws tailored résumés, by rules, reworded by the configured model, or reworded by an answer the person pasted | — |
 | `tests/…UnitTests` | domain entities, `ProviderToken`, the catalogue query and result types, the sync schedule, the skill vocabulary, the profile, the match score and the recalculation, `JobInterest` with its stage, history and delivery state, `JobReader`, the delivery backoff and dispatcher, the résumé document and its versions, the tailoring rules, the bullet ids and the rewrite check, the prompt, the answer parser and the token policy, the tailoring dispatcher and its policy | — |
 | `tests/…IntegrationTests` | health probes, auth, user scoping and BOLA against PostgreSQL via Testcontainers, the Rebase clients and whole sync rounds against WireMock | grows with the endpoints |
 | `tests/…ArchitectureTests` | 6 layer rules | grows with the layers |
@@ -317,8 +317,7 @@ the marker, a destructuring policy refuses whole objects of sensitive types, and
 
 Nothing below exists in the repository today:
 
-- the manual (copy-and-paste) tailored résumé, decided as the next step in
-  [adr/0026](adr/0026-tailored-resume-by-model.md), and a `Gemini` adapter
+- a `Gemini` adapter
 - delivery of the pipeline *history*: the stage and the hiding go to the provider, the notes do not
 
 Both constraints that were open for phase 1 are settled. The read-only root filesystem needs a
@@ -833,14 +832,15 @@ and stores the PDF.
 | --- | --- | --- |
 | The rules | `ResumeTailor.ByRules` | which lines are kept and in what order; nothing is written |
 | The rewording | `BulletIds`, `TailoringPrompt`, `RewriteAnswer`, `BulletRewriteCheck`, `IBulletRewriter` / `ChatBulletRewriter` | `Llm` rows only: the kept lines by id, the fenced advert, the strict parse, the line-by-line check |
+| The manual mode | `ManualPrompt`, `RewriteAnswer.Extract`, `TailoredResumeStore.GetManualPromptAsync` / `RequestManualAsync` | `Manual` rows only: the same prompt as one block with a fingerprint, rebuilt and compared at paste time and again by the worker; the fence or sentence around the JSON forgiven, the JSON itself read as strictly as a model's |
 | The budget | `LlmPolicy`, `TailoredResumeStore` | tokens per person over 24 h, a reservation per pending row, checked before queueing |
 | A generation | `TailoredResume` | one row per request: `Pending`, then `Ready` or `Failed`, once |
 | The request | `ITailoredResumeStore` / `TailoredResumeStore`, `TailoringPolicy` | one pending per job, the daily limit, the base version fixed at request time |
 | The pass | `TailoringRunner`, `TailoringDispatcher`, `ITailoringBacklog`, `ITailoringTargets` | lock, ids only across users, then a scope per person |
 | The drawing | `IResumeRenderer` / `QuestPdfResumeRenderer` | one plain page, embedded font, throws on a missing glyph |
 | The file | `IFileStorage` / `LocalFileStorage` | the one key shape, the root check, the atomic write |
-| The routes | `POST`/`GET /jobs/{slug}/tailored-resumes`, `GET /tailored-resumes/{id}`, `GET /tailored-resumes/{id}/pdf` | queue, list, watch, download |
-| The screen | `_components/tailored-resumes.tsx`, `lib/tailoring.ts` | the button, the status list, polling while pending, the download link |
+| The routes | `POST`/`GET /jobs/{slug}/tailored-resumes`, `GET /jobs/{slug}/tailored-resumes/prompt`, `GET /tailored-resumes/{id}`, `GET /tailored-resumes/{id}/pdf` | queue (a manual one with its answer), list, the prompt to copy, watch, download |
+| The screen | `_components/tailored-resumes.tsx`, `_components/manual-tailoring.tsx`, `lib/tailoring.ts` | the buttons, the copy-and-paste panel, the status list, polling while pending, the download link |
 
 ```mermaid
 sequenceDiagram
@@ -861,6 +861,10 @@ sequenceDiagram
         opt method = Llm
             Worker->>Worker: kept lines as b1…bN, advert fenced as data
             Worker-->>Worker: model answer (ids → text), checked line by line
+        end
+        opt method = Manual
+            Worker->>Worker: rebuild the prompt, compare the fingerprint
+            Worker->>Worker: pasted answer out of its fence, checked line by line
         end
         Worker->>Worker: QuestPDF
         Worker->>Files: tailored/{id}.pdf (temp file, then move)
@@ -888,6 +892,12 @@ What makes this safe to expose:
   technology the original did not have keeps its original text. An `llm` request is refused before
   it is queued when the person's tokens over 24 hours, with a reservation per pending row, would
   pass the budget. See [adr/0026](adr/0026-tailored-resume-by-model.md).
+- **A pasted answer gets the same check, and only answers its own prompt.** The manual mode hands
+  out the prompt with a fingerprint of its text and creates nothing until the answer comes back.
+  The API rebuilds the prompt and compares fingerprints before queueing, and the worker does it
+  again, so an answer copied before the job or the résumé changed is never printed against other
+  lines. The answer is kept on the row only until the row ends. See
+  [adr/0027](adr/0027-tailored-resume-by-own-assistant.md).
 
 A ready row keeps the tailored document beside the PDF, through the same `ResumeDocumentMapping` the
 base résumé uses. A second owner of a CLR type makes EF Core convert it to a shared-type entity per
