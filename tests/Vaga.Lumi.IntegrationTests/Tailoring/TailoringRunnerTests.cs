@@ -213,6 +213,25 @@ public sealed class TailoringRunnerTests : IAsyncLifetime, IDisposable
         Assert.True(provider.GetRequiredService<IBulletRewriter>().IsConfigured);
     }
 
+    /// <summary>
+    /// Compose passes LLM_ENDPOINT through as an empty string when it is unset. That means the
+    /// provider's own address, not an invalid one, or the worker would not start.
+    /// </summary>
+    [Fact]
+    public void Registration_Reads_AnEmptyEndpoint_AsNone()
+    {
+        using var provider = Build(new Dictionary<string, string?>
+        {
+            ["Llm:Provider"] = "OpenAI",
+            ["Llm:Model"] = "m",
+            ["Llm:ApiKey"] = "not-a-real-key",
+            ["Llm:Endpoint"] = "",
+        });
+
+        Assert.Null(provider.GetRequiredService<IOptions<LlmConnectionOptions>>().Value.Endpoint);
+        Assert.True(provider.GetRequiredService<IBulletRewriter>().IsConfigured);
+    }
+
     [Fact]
     public void Registration_Refuses_OpenAI_WithNoKey()
     {

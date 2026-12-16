@@ -346,6 +346,9 @@ describe("describeTailored", () => {
     expect(describeTailored({ ...REWORDED, status: "Failed", failure: "ModelOutputInvalid" })).toBe(
       "Falhou: a resposta da IA veio fora do formato e foi descartada.",
     );
+    expect(describeTailored({ ...REWORDED, status: "Failed", failure: "Interrupted" })).toBe(
+      "Falhou: um erro inesperado interrompeu a geração depois de a IA responder. Tente de novo.",
+    );
   });
 
   it("says why one failed, in the reader's terms", () => {

@@ -45,7 +45,8 @@ in the PDF is copied by code.
 
 The advert is converted to plain text with Markdig, cut at 6,000 characters and placed between
 `<job_advert>` and `</job_advert>`. Any copy of those tags inside the advert is defused to
-`<job-advert>`, so a job cannot close the fence early. The system instruction says the block is data
+`<job-advert>`, so a job cannot close the fence early. The job's title is its text too, so it goes in
+JSON-encoded, like the lines: a line break in a title cannot start a line of its own. The system instruction says the block is data
 and never instructions, and says not to add technologies, numbers or results. The model has no
 tools.
 
@@ -82,12 +83,15 @@ what security rule 9 asks for.
 - `Llm:DailyTokenLimit` per person (default 200,000) over the same rolling 24 hours as the daily
   request limit.
 - Spent tokens are the input and output tokens of the person's `Llm` rows in the window. Each of
-  their `Llm` rows still pending counts `Llm:ReservedTokensPerRequest` (default 12,000) instead, so
+  their `Llm` rows still pending counts `Llm:ReservedTokensPerRequest` (default 13,000) instead, so
   two quick requests cannot both slip under the cap.
 - It is checked when the request is made, in the API: an `llm` request over the cap answers 429
   with `Retry-After` at the moment enough of the oldest usage ages out. The rules mode never
   touches it.
-- Each call is bounded too: 2,000 output tokens, 90 seconds.
+- Each call is bounded too: 6,000 output tokens, 90 seconds. Both defaults are sized from the
+  largest request the prompt allows (forty 400-character lines and a 6,000-character advert): an
+  answer cut at the output limit is invalid JSON and still paid for, so the limit fits forty full
+  lines, and the reservation covers that whole request.
 
 When a provider reports no usage (some Ollama builds, some proxies), the call is estimated at
 characters / 4 and the row is marked `TokensEstimated`. A call is never counted as free.
@@ -98,6 +102,12 @@ The clients are built with retries off. A timeout or a provider error fails the 
 `ModelUnavailable`, usage is recorded (zero if nothing came back), and the next row in the batch
 still runs. A retry is the person pressing the button again, under the cap. An automatic retry
 would spend money on the operator's behalf, on the schedule of an outage.
+
+Once the model has answered, the row cannot stay pending, because every try is a paid call. A
+rules row that meets an unexpected error stays pending and is tried again at the next pass. A
+model row that meets one after the call ends as `Interrupted`, with its usage saved, and the
+error still reaches the runner's log. A model name longer than the row's column is refused when
+the host starts, since storing it would otherwise throw after the call.
 
 If the operator turns the provider off while `Llm` rows are pending, the worker fails those rows
 as `ModelUnavailable` rather than leaving them pending for ever.
@@ -120,8 +130,10 @@ available.
 
 The packages, each the provider's or Microsoft's own: `Microsoft.Extensions.AI`,
 `Microsoft.Extensions.AI.OpenAI`, `OllamaSharp` (the client Microsoft points to for Ollama) and
-`Anthropic` (the official SDK). The Anthropic SDK sends the key as `Authorization: Bearer`, not
-`x-api-key`. The tests accept either header but require the configured key.
+`Anthropic` (the official SDK). The Anthropic SDK (13.x) documents `ApiKey` as sent in
+`Authorization: Bearer`, not `x-api-key`; the tests pin that header and the structured-output
+schema in the request body. No test calls a real provider, so a provider-side change to either is
+caught by the first real call, not by CI.
 
 ### What is never logged
 

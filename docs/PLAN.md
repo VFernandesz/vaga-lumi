@@ -179,7 +179,7 @@ O código é público, então a segurança não pode depender de segredo no cód
 - A saída é JSON validado por esquema antes de virar PDF; texto fora do esquema é descartado.
 - PDF gerado com QuestPDF (C# puro), sem navegador *headless*: elimina uma classe inteira de SSRF e XSS.
 - Limite de custo por dia e por usuário; o currículo enviado ao provedor é o mínimo necessário.
-- O teto (`Llm__DailyTokenLimit`, padrão 200.000 tokens em 24 horas móveis) protege a conta de quem opera a instância: um bug que repete chamadas, outras pessoas da allow-list ou uma sessão roubada gastam a chave dele. Cada pedido pendente reserva 12.000 tokens, e uma resposta sem contagem é estimada em caracteres / 4.
+- O teto (`Llm__DailyTokenLimit`, padrão 200.000 tokens em 24 horas móveis) protege a conta de quem opera a instância: um bug que repete chamadas, outras pessoas da allow-list ou uma sessão roubada gastam a chave dele. Cada pedido pendente reserva 13.000 tokens, e uma resposta sem contagem é estimada em caracteres / 4.
 - Próximo passo decidido: um modo manual assistido, em que a tela mostra o prompt para colar no assistente que a pessoa já usa e recebe a resposta de volta, passando pela mesma conferência. Sem chave e sem custo no servidor.
 
 **Provedor do LLM: cada instância traz a própria chave**
@@ -356,7 +356,7 @@ O maior risco externo é a dependência de uma API beta de terceiros; o maior ri
 | A API da Rebase é beta e pode mudar ou sair do ar | Camada anticorrupção isolando o contrato; testes de contrato; dados locais continuam utilizáveis |
 | Termos de uso da Rebase restringirem usos | Ler os termos antes de publicar; nunca republicar o catálogo; cada usuário usa o próprio token |
 | Token exige aceitar os e-mails "Novidades" | Tratar 403 com mensagem clara na tela de configurações |
-| Custo do LLM | Geração só sob demanda, teto diário de tokens por usuário conferido antes de enfileirar (com reserva por pedido pendente), saída limitada a 2.000 tokens, sem retentativa automática ([adr/0026](adr/0026-tailored-resume-by-model.md)) |
+| Custo do LLM | Geração só sob demanda, teto diário de tokens por usuário conferido antes de enfileirar (com reserva por pedido pendente), saída limitada a 6.000 tokens, sem retentativa automática ([adr/0026](adr/0026-tailored-resume-by-model.md)) |
 | Escopo crescer (MCP, alertas, multiusuário, nuvem) antes do MVP | Fases fechadas; itens novos entram em "Depois do MVP" |
 
 **Decisões em aberto**

@@ -1,4 +1,6 @@
 using Vaga.Lumi.Application.Tailoring;
+using Vaga.Lumi.Domain.Resumes;
+using Vaga.Lumi.Domain.Tailoring;
 
 namespace Vaga.Lumi.UnitTests.Tailoring;
 
@@ -15,9 +17,29 @@ public sealed class LlmPolicyTests
         var policy = new LlmPolicy();
 
         Assert.Equal(200_000, policy.DailyTokenLimit);
-        Assert.Equal(12_000, policy.ReservedTokensPerRequest);
-        Assert.Equal(2_000, policy.MaxOutputTokens);
+        Assert.Equal(13_000, policy.ReservedTokensPerRequest);
+        Assert.Equal(6_000, policy.MaxOutputTokens);
         Assert.True(policy.IsValid());
+    }
+
+    /// <summary>
+    /// The largest request the prompt allows is forty lines of 400 characters and a 6,000-character
+    /// advert. An answer cut at the output limit is invalid JSON and still paid for, so the limit
+    /// has to fit forty full lines, and the reservation has to cover that request whole.
+    /// </summary>
+    [Fact]
+    public void Defaults_Fit_TheLargestRequest()
+    {
+        var policy = new LlmPolicy();
+        var lines = BulletIds.MaxSent * ResumeBullet.TextMaxLength;
+
+        var largestAnswer = (lines / 4) + (BulletIds.MaxSent * 15);
+        var largestPrompt = ((lines + TailoringPrompt.AdvertMaxLength) / 4) + 1_000;
+
+        Assert.True(policy.MaxOutputTokens >= largestAnswer, $"{policy.MaxOutputTokens} < {largestAnswer}");
+        Assert.True(
+            policy.ReservedTokensPerRequest >= largestPrompt + policy.MaxOutputTokens,
+            $"{policy.ReservedTokensPerRequest} < {largestPrompt + policy.MaxOutputTokens}");
     }
 
     [Fact]

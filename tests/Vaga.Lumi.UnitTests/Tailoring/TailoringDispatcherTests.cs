@@ -303,6 +303,33 @@ public sealed class TailoringDispatcherTests
         Assert.Equal(TailoringStatus.Ready, second.Status);
     }
 
+    /// <summary>
+    /// A rules row stays pending on an unexpected error and is tried again. A model row cannot:
+    /// every try is a paid call, and the next pass would make it again, every few seconds.
+    /// </summary>
+    [Fact]
+    public async Task Llm_AnUnexpectedErrorAfterTheCall_EndsTheRow_SoTheModelIsNotAskedAgain()
+    {
+        var world = new World();
+        var row = world.PendingLlm(jobSkills: [CSharp]);
+        world.Rewriter.Answers.Enqueue(Answered(GoodAnswer, new ModelUsage(300, 40, Estimated: false)));
+        world.Files.Throw = new InvalidOperationException("not a storage condition");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => world.Dispatcher().GenerateAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(TailoringStatus.Failed, row.Status);
+        Assert.Equal(TailoringFailure.Interrupted, row.Failure);
+        Assert.Equal(300, row.InputTokens);
+        Assert.Equal(1, world.Backlog.Saves);
+
+        world.Files.Throw = null;
+        world.Backlog.Rows.RemoveAll(item => item.Row.Status != TailoringStatus.Pending);
+        await world.Dispatcher().GenerateAsync(TestContext.Current.CancellationToken);
+
+        Assert.Single(world.Rewriter.Prompts);
+    }
+
     [Fact]
     public async Task Llm_NotConfigured_FailsPendingRows()
     {

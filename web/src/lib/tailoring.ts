@@ -347,6 +347,7 @@ const FAILURES: Record<string, string> = {
   StorageFailed: "o PDF não pôde ser gravado",
   ModelUnavailable: "a IA não respondeu. Tente de novo mais tarde",
   ModelOutputInvalid: "a resposta da IA veio fora do formato e foi descartada",
+  Interrupted: "um erro inesperado interrompeu a geração depois de a IA responder. Tente de novo",
 };
 
 /** One line saying where a generation stands, in the reader's terms. */
