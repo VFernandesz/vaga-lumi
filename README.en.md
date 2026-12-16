@@ -132,6 +132,14 @@ goes back to the text you wrote, and the screen says how many were reworded. The
 only those lines, the job's skills and the advert as delimited text — never your name, contact
 details, companies, dates or education. The PDF never says more than the base resume.
 
+With no API at all, there is a third button, **Gerar com meu assistente** ("generate with my
+assistant"), always shown. The screen shows the ready-made text with a copy button; you paste it
+into the assistant you already use — Claude, ChatGPT or another, on an ordinary chat subscription
+— and paste the answer back. The server checks the answer exactly as it checks a model's, and the
+PDF comes out the same. No key is needed and it costs the server nothing. If the job or the resume
+changes between copying and pasting, the screen asks you to copy again rather than print lines that
+are no longer the ones that were sent.
+
 ## How it is built
 
 ```mermaid
@@ -272,7 +280,9 @@ delimiters the advert itself cannot close. The model has no tools, and the answe
 matches a strict JSON schema. Even so the code does not trust it: each line is checked against the
 original, and new numbers or technologies are discarded. No automatic retry, bounded output per
 call and a daily ceiling per person; neither the prompt, the advert, the answer nor the key is
-logged.
+logged. In the own-assistant mode only the answer's envelope is forgiven (the ```json block or a
+sentence around it): the JSON goes through the same strict reading and the same check, and the
+pasted answer is kept only until the generation ends.
 
 **Logs.** Serilog in both processes, with masking in an `ITextFormatter` that wraps another one:
 a formatter is the single point every event crosses before leaving the process, so it covers the

@@ -180,7 +180,7 @@ O código é público, então a segurança não pode depender de segredo no cód
 - PDF gerado com QuestPDF (C# puro), sem navegador *headless*: elimina uma classe inteira de SSRF e XSS.
 - Limite de custo por dia e por usuário; o currículo enviado ao provedor é o mínimo necessário.
 - O teto (`Llm__DailyTokenLimit`, padrão 200.000 tokens em 24 horas móveis) protege a conta de quem opera a instância: um bug que repete chamadas, outras pessoas da allow-list ou uma sessão roubada gastam a chave dele. Cada pedido pendente reserva 13.000 tokens, e uma resposta sem contagem é estimada em caracteres / 4.
-- Próximo passo decidido: um modo manual assistido, em que a tela mostra o prompt para colar no assistente que a pessoa já usa e recebe a resposta de volta, passando pela mesma conferência. Sem chave e sem custo no servidor.
+- Modo manual assistido: a tela mostra o prompt para colar no assistente que a pessoa já usa (uma assinatura de chat basta, sem API) e recebe a resposta de volta, passando pela mesma conferência. Sem chave e sem custo no servidor. O prompt leva uma impressão digital do texto; se a vaga ou o currículo mudar entre copiar e colar, a resposta é recusada e o texto precisa ser copiado de novo. Do JSON, só o envoltório é tolerado (bloco ```json ou frase em volta); o conteúdo é lido tão estritamente quanto o de um modelo ([adr/0027](adr/0027-tailored-resume-by-own-assistant.md)).
 
 **Provedor do LLM: cada instância traz a própria chave**
 
@@ -232,7 +232,8 @@ A API é versionada em `/api/v1`, publica o OpenAPI e exige sessão em todas as 
 | `POST /external-jobs` | Vaga externa por link | Só aceita `https`; o servidor não baixa a URL |
 | `GET /profile`, `PUT /profile` | Skills e preferências | Recalcula `JobMatch` em segundo plano |
 | `GET /resumes`, `POST /resumes` | Currículo base versionado | Limite de tamanho |
-| `POST /jobs/{slug}/tailored-resumes` | Pede um currículo adaptado; o worker gera o PDF | 202 com a linha a acompanhar, 200 se já houver um pendente; antiforgery, rajada por usuário e limite diário com `Retry-After`. Corpo opcional `{"method":"rules"|"llm"}`; `llm` responde 409 sem modelo configurado e 429 com `Retry-After` acima do teto de tokens |
+| `POST /jobs/{slug}/tailored-resumes` | Pede um currículo adaptado; o worker gera o PDF | 202 com a linha a acompanhar, 200 se já houver um pendente; antiforgery, rajada por usuário e limite diário com `Retry-After`. Corpo opcional `{"method":"rules"|"llm"|"manual"}`; `llm` responde 409 sem modelo configurado e 429 com `Retry-After` acima do teto de tokens; `manual` leva `answer` (até 64 KB) e `fingerprint`, responde 409 se a vaga ou o currículo mudou desde a cópia e 422 se a resposta não estiver no formato pedido |
+| `GET /jobs/{slug}/tailored-resumes/prompt` | Texto para colar no próprio assistente, com a impressão digital | Não cria nada nem gasta o limite; sem cache |
 | `GET /jobs/{slug}/tailored-resumes`, `GET /tailored-resumes/{id}` | Acompanha as gerações | Lista limitada; de outra pessoa é 404 |
 | `GET /tailored-resumes/{id}/pdf` | Baixa o PDF | Servido pela API depois de conferir o dono, como anexo e sem cache compartilhado |
 | `POST /admin/sync` | Força uma sincronização | Só o papel `Admin` |
@@ -337,6 +338,7 @@ Seis fases em sequência; cada uma termina com algo demonstrável e com os contr
 - [x] Currículo adaptado por regras (`Llm__Provider=None`): seleciona e reordena linhas pelas skills da vaga, sem reescrever; PDF com QuestPDF, gerado pelo worker e guardado atrás de `IFileStorage` ([adr/0025](adr/0025-tailored-resume-by-rules.md))
 - [x] Rate limit na geração: rajada por usuário na rota e limite diário contado no banco
 - [x] Currículo adaptado por LLM: o modelo só reescreve as linhas que as regras mantiveram, a resposta é validada por esquema e conferida linha a linha (números e tecnologias precisam estar no original), com teto diário de tokens por usuário ([adr/0026](adr/0026-tailored-resume-by-model.md))
+- [x] Currículo adaptado com o assistente da própria pessoa: copiar o prompt, colar a resposta, mesma conferência, sem chave nem custo no servidor ([adr/0027](adr/0027-tailored-resume-by-own-assistant.md))
 
 **Fase 5 — Vitrine** (pronta quando qualquer pessoa sobe a demonstração com um comando)
 

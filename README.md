@@ -127,6 +127,13 @@ tinha volta ao texto que você escreveu, e a tela diz quantas foram reescritas. 
 essas linhas, as skills da vaga e o anúncio como texto delimitado — nunca o seu nome, contato,
 empresas, datas ou formação. O PDF nunca diz mais do que o currículo base.
 
+Sem API nenhuma, há um terceiro botão, **Gerar com meu assistente**, sempre visível. A tela mostra
+o texto pronto com um botão de copiar; você cola no assistente que já usa — Claude, ChatGPT ou
+outro, numa assinatura comum de chat — e cola a resposta de volta. O servidor confere a resposta
+exatamente como confere a de um modelo, e o PDF sai igual. Não precisa de chave e não custa nada no
+servidor. Se a vaga ou o currículo mudar entre copiar e colar, a tela pede para copiar de novo, em
+vez de imprimir linhas que não são mais as que foram enviadas.
+
 ## Como é construído
 
 ```mermaid
@@ -264,7 +271,9 @@ delimitadores que o próprio anúncio não consegue fechar. O modelo não tem fe
 só vale se casar com um esquema JSON estrito. Mesmo assim o código não confia nela: cada linha é
 conferida contra o original, e números ou tecnologias novos são descartados. Sem retentativa
 automática, saída limitada por chamada e teto diário por pessoa; nem o prompt, nem o anúncio, nem a
-resposta, nem a chave vão para o log.
+resposta, nem a chave vão para o log. No modo com o seu assistente, só o envoltório da resposta é
+perdoado (o bloco ```json ou uma frase em volta): o JSON passa pela mesma leitura estrita e pela
+mesma conferência, e a resposta colada só fica guardada até a geração terminar.
 
 **Logs.** Serilog nos dois processos, e a máscara fica num `ITextFormatter` que envolve outro:
 é o único ponto por onde todo evento passa antes de sair do processo, então ela cobre a mensagem,
