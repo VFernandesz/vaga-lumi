@@ -1,6 +1,9 @@
 using System.Globalization;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
+using FluentValidation;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.Net.Http.Headers;
 using Vaga.Lumi.Api.Authentication;
 using Vaga.Lumi.Api.Contracts;
@@ -22,6 +25,9 @@ internal static class TailoringEndpoints
     /// </summary>
     private const int ListLimit = 20;
 
+    /// <summary>A body that names a method and nothing else. One kilobyte is room to spare.</summary>
+    private const long MaxBodyBytes = 1024;
+
     public static void MapTailoringEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
@@ -31,6 +37,8 @@ internal static class TailoringEndpoints
 
         forJob.MapPost("/", async (
             string slug,
+            [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] RequestTailoredResumeRequest? body,
+            IValidator<RequestTailoredResumeRequest> validator,
             ITailoredResumeStore store,
             CancellationToken cancellationToken) =>
         {
@@ -39,7 +47,21 @@ internal static class TailoringEndpoints
                 return refusal;
             }
 
-            var request = await store.RequestAsync(slug, cancellationToken).ConfigureAwait(false);
+            // No body is the rules, which is what every client sent before there was a choice.
+            body ??= new RequestTailoredResumeRequest(null);
+
+            var validation = await validator.ValidateAsync(body, cancellationToken).ConfigureAwait(false);
+
+            if (!validation.IsValid)
+            {
+                return Results.ValidationProblem(validation.ToDictionary());
+            }
+
+            var method = body.Method == RequestTailoredResumeRequest.Llm
+                ? TailoringMethod.Llm
+                : TailoringMethod.Rules;
+
+            var request = await store.RequestAsync(slug, method, cancellationToken).ConfigureAwait(false);
 
             return request.Outcome switch
             {
@@ -62,11 +84,27 @@ internal static class TailoringEndpoints
                     detail: "A tailored résumé is cut from your base résumé, and you have not saved one.",
                     statusCode: StatusCodes.Status409Conflict),
 
-                TailoringRequestOutcome.LimitReached => new LimitReachedResult(request.RetryAt!.Value),
+                TailoringRequestOutcome.LimitReached => new LimitReachedResult(
+                    request.RetryAt!.Value,
+                    "You have reached today's limit of tailored résumés.",
+                    "The limit counts the last 24 hours, so a slot opens as the oldest request ages out."),
+
+                // 409, not 503: nothing will change by waiting. The server's operator has to set a
+                // provider, and until then the screen should not offer the button at all.
+                TailoringRequestOutcome.ModelNotConfigured => Results.Problem(
+                    title: "No model is configured on this server.",
+                    detail: "Ask for the rules-based kind, or set a model provider in the server's configuration.",
+                    statusCode: StatusCodes.Status409Conflict),
+
+                TailoringRequestOutcome.CostCapReached => new LimitReachedResult(
+                    request.RetryAt!.Value,
+                    "You have reached today's AI budget.",
+                    "The budget counts the tokens of the last 24 hours, so it frees up as the oldest requests age out. The rules-based kind is still available."),
 
                 _ => throw new InvalidOperationException($"Unknown outcome {request.Outcome}."),
             };
         })
+        .WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes))
         .AddEndpointFilter<AntiforgeryFilter>()
         .RequireRateLimiting(RequestRateLimitPolicy)
         .WithName("RequestTailoredResume");
@@ -74,6 +112,7 @@ internal static class TailoringEndpoints
         forJob.MapGet("/", async (
             string slug,
             ITailoredResumeStore store,
+            LlmPolicy llm,
             CancellationToken cancellationToken) =>
         {
             if (JobEndpoints.TooLong(slug) is { } refusal)
@@ -87,7 +126,7 @@ internal static class TailoringEndpoints
 
             return rows is null
                 ? Results.Problem(title: "There is no such job.", statusCode: StatusCodes.Status404NotFound)
-                : Results.Ok(new TailoredResumeListResponse([.. rows.Select(Describe)]));
+                : Results.Ok(new TailoredResumeListResponse([.. rows.Select(Describe)], llm.Enabled));
         })
         .WithName("TailoredResumesForJob");
 
@@ -190,12 +229,14 @@ internal static class TailoringEndpoints
         row.KeptBullets,
         row.DroppedBullets,
         row.FileSize,
-        row.Failure?.ToString());
+        row.Failure?.ToString(),
+        row.Model,
+        row.RewrittenBullets);
 
     /// <summary>
     /// A 429 that says when to come back: <c>Retry-After</c> in seconds, and the moment in the body.
     /// </summary>
-    private sealed class LimitReachedResult(DateTimeOffset retryAt) : IResult
+    private sealed class LimitReachedResult(DateTimeOffset retryAt, string title, string detail) : IResult
     {
         public Task ExecuteAsync(HttpContext httpContext)
         {
@@ -209,8 +250,8 @@ internal static class TailoringEndpoints
                 seconds.ToString(CultureInfo.InvariantCulture);
 
             return Results.Problem(
-                    title: "You have reached today's limit of tailored résumés.",
-                    detail: "The limit counts the last 24 hours, so a slot opens as the oldest request ages out.",
+                    title: title,
+                    detail: detail,
                     statusCode: StatusCodes.Status429TooManyRequests,
                     extensions: new Dictionary<string, object?> { ["retryAt"] = retryAt })
                 .ExecuteAsync(httpContext);

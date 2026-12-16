@@ -291,8 +291,9 @@ public sealed class TailoringRunnerTests : IAsyncLifetime, IDisposable
                 context,
                 new TestCurrentUser { Id = user },
                 new TailoringPolicy(),
+                new LlmPolicy(),
                 new FakeTimeProvider(Now))
-            .RequestAsync(slug, TestContext.Current.CancellationToken);
+            .RequestAsync(slug, TailoringMethod.Rules, TestContext.Current.CancellationToken);
 
         Assert.Equal(TailoringRequestOutcome.Queued, request.Outcome);
 

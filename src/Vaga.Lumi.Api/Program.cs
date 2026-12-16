@@ -44,6 +44,7 @@ builder.Services.AddScoped<IRequestOrigin, HttpContextRequestOrigin>();
 builder.Services.AddScoped<IValidator<SaveRebaseTokenRequest>, SaveRebaseTokenRequestValidator>();
 builder.Services.AddScoped<IValidator<SaveProfileRequest>, SaveProfileRequestValidator>();
 builder.Services.AddScoped<IValidator<JobListRequest>, JobListRequestValidator>();
+builder.Services.AddScoped<IValidator<RequestTailoredResumeRequest>, RequestTailoredResumeRequestValidator>();
 builder.Services.AddScoped<IValidator<MoveStageRequest>, MoveStageRequestValidator>();
 builder.Services.AddScoped<IValidator<AddEventRequest>, AddEventRequestValidator>();
 builder.Services.AddScoped<IValidator<SaveResumeRequest>, SaveResumeRequestValidator>();
