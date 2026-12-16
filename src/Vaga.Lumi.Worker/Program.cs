@@ -24,7 +24,7 @@ builder.Services.AddInterestDelivery(builder.Configuration);
 
 // The tailored résumés: the poll that draws the PDFs somebody asked for. Also after the per-scope
 // identity, for the same reason.
-builder.Services.AddTailoring();
+builder.Services.AddTailoring(builder.Configuration);
 
 var host = builder.Build();
 host.Run();

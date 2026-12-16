@@ -1,5 +1,6 @@
 using System.Text;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -12,6 +13,7 @@ using Vaga.Lumi.Domain.Tailoring;
 using Vaga.Lumi.Domain.Users;
 using Vaga.Lumi.Infrastructure;
 using Vaga.Lumi.Infrastructure.Catalog;
+using Vaga.Lumi.Infrastructure.Llm;
 using Vaga.Lumi.Infrastructure.Persistence;
 using Vaga.Lumi.Infrastructure.Tailoring;
 using Vaga.Lumi.IntegrationTests.Persistence;
@@ -136,7 +138,119 @@ public sealed class TailoringRunnerTests : IAsyncLifetime, IDisposable
         Assert.Throws<InvalidOperationException>(
             () => Build(new Dictionary<string, string?> { ["FileStorage:Root"] = null }));
 
-    private ServiceProvider Build(Dictionary<string, string?>? overrides = null)
+    /// <summary>
+    /// A model row end to end, through the real rewriter over a stand-in chat client: the advert
+    /// reaches the model as plain text, the answer is checked, and the reworded line is printed.
+    /// </summary>
+    [Fact]
+    public async Task A_ModelRow_IsReworded_Checked_AndPrinted()
+    {
+        var user = await SeedUserWithResumeAsync();
+        var slug = await SeedJobAsync(["postgres"], advert: "**Vaga** para _APIs_ de pedidos");
+        var id = await QueueModelRowAsync(user, slug);
+        var chat = new StandInChatClient(
+            """{"bullets":[{"id":"b1","text":"Migrei o monólito para PostgreSQL"}]}""");
+
+        using var provider = Build(ModelSettings, chat);
+
+        await provider.GetRequiredService<TailoringRunner>()
+            .RunPassAsync(TestContext.Current.CancellationToken);
+
+        using var context = Context(user);
+        var row = await context.TailoredResumes.SingleAsync(
+            found => found.Id == id,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(TailoringStatus.Ready, row.Status);
+        Assert.Equal(
+            ["Migrei o monólito para PostgreSQL"],
+            row.Document!.Experience[0].Bullets.Select(bullet => bullet.Text));
+        Assert.Equal(1, row.RewrittenBullets);
+        Assert.Equal("stand-in", row.Model);
+        Assert.Equal(700, row.InputTokens);
+        Assert.Equal(70, row.OutputTokens);
+        Assert.True(File.Exists(Path.Join(_root.FullName, row.FileKey!)));
+
+        var sent = chat.Messages.Single(message => message.Role == ChatRole.User).Text;
+        Assert.Contains("Vaga para APIs de pedidos", sent, StringComparison.Ordinal);
+        Assert.DoesNotContain("**", sent, StringComparison.Ordinal);
+        Assert.DoesNotContain("Ana Souza", sent, StringComparison.Ordinal);
+    }
+
+    /// <summary>A host with no provider starts, and a model row left in the queue ends rather than waits.</summary>
+    [Fact]
+    public async Task With_NoProvider_TheWorkerStarts_AndAModelRow_Fails()
+    {
+        var user = await SeedUserWithResumeAsync();
+        var id = await QueueModelRowAsync(user, await SeedJobAsync(["postgres"]));
+
+        using var provider = Build();
+
+        Assert.False(provider.GetRequiredService<IBulletRewriter>().IsConfigured);
+        Assert.False(provider.GetRequiredService<LlmPolicy>().Enabled);
+
+        await provider.GetRequiredService<TailoringRunner>()
+            .RunPassAsync(TestContext.Current.CancellationToken);
+
+        using var context = Context(user);
+        var row = await context.TailoredResumes.SingleAsync(
+            found => found.Id == id,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(TailoringFailure.ModelUnavailable, row.Failure);
+    }
+
+    [Fact]
+    public void With_AProvider_ThePolicy_IsEnabled()
+    {
+        using var provider = Build(ModelSettings, new StandInChatClient("{}"));
+
+        Assert.True(provider.GetRequiredService<LlmPolicy>().Enabled);
+        Assert.True(provider.GetRequiredService<IBulletRewriter>().IsConfigured);
+    }
+
+    [Fact]
+    public void Registration_Refuses_OpenAI_WithNoKey()
+    {
+        using var provider = Build(new Dictionary<string, string?>
+        {
+            ["Llm:Provider"] = "OpenAI",
+            ["Llm:Model"] = "m",
+        });
+
+        Assert.Throws<OptionsValidationException>(
+            () => provider.GetRequiredService<IOptions<LlmConnectionOptions>>().Value);
+    }
+
+    [Fact]
+    public void Registration_Refuses_ABudgetThatCannotWork()
+    {
+        using var provider = Build(new Dictionary<string, string?> { ["Llm:DailyTokenLimit"] = "10" });
+
+        Assert.Throws<OptionsValidationException>(
+            () => provider.GetRequiredService<IOptions<LlmPolicy>>().Value);
+    }
+
+    private static Dictionary<string, string?> ModelSettings => new()
+    {
+        ["Llm:Provider"] = "Ollama",
+        ["Llm:Model"] = "stand-in",
+        ["Llm:Endpoint"] = "http://ollama.invalid:11434",
+    };
+
+    private async Task<Guid> QueueModelRowAsync(Guid user, string slug)
+    {
+        using var context = Context(user);
+        var job = await context.Jobs.SingleAsync(found => found.Slug == slug, TestContext.Current.CancellationToken);
+        var row = TailoredResume.Request(user, job.Id, ResumeVersion.FirstVersion, TailoringMethod.Llm, Now);
+
+        context.TailoredResumes.Add(row);
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        return row.Id;
+    }
+
+    private ServiceProvider Build(Dictionary<string, string?>? overrides = null, IChatClient? chat = null)
     {
         var settings = new Dictionary<string, string?>
         {
@@ -155,10 +269,16 @@ public sealed class TailoringRunnerTests : IAsyncLifetime, IDisposable
         var services = new ServiceCollection();
 
         services.AddLogging();
+
+        if (chat is not null)
+        {
+            services.AddSingleton(chat);
+        }
+
         services.AddSingleton<TimeProvider>(new FakeTimeProvider(Now));
         services.AddInfrastructure(configuration);
         services.AddCatalogSync(configuration);
-        services.AddTailoring();
+        services.AddTailoring(configuration);
 
         return services.BuildServiceProvider();
     }
@@ -181,14 +301,14 @@ public sealed class TailoringRunnerTests : IAsyncLifetime, IDisposable
 
     private AppDbContext Context(Guid? user) => new(_options, new TestCurrentUser { Id = user });
 
-    private async Task<string> SeedJobAsync(IReadOnlyList<string> skills)
+    private async Task<string> SeedJobAsync(IReadOnlyList<string> skills, string? advert = null)
     {
         var slug = $"job-{Guid.NewGuid():N}";
 
         using var context = Context(null);
 
         context.Jobs.Add(Job.FromCatalog(
-            new CatalogJob { Slug = slug, Title = $"Job {slug}", Skills = skills },
+            new CatalogJob { Slug = slug, Title = $"Job {slug}", Skills = skills, DescriptionMarkdown = advert },
             Now));
 
         await context.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -232,5 +352,36 @@ public sealed class TailoringRunnerTests : IAsyncLifetime, IDisposable
         }
 
         return user.Id;
+    }
+
+    /// <summary>A chat client that answers one fixed text and remembers what it was sent.</summary>
+    private sealed class StandInChatClient(string answer) : IChatClient
+    {
+        public List<ChatMessage> Messages { get; } = [];
+
+        public Task<ChatResponse> GetResponseAsync(
+            IEnumerable<ChatMessage> messages,
+            ChatOptions? options = null,
+            CancellationToken cancellationToken = default)
+        {
+            Messages.AddRange(messages);
+
+            return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, answer))
+            {
+                Usage = new UsageDetails { InputTokenCount = 700, OutputTokenCount = 70 },
+            });
+        }
+
+        public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+            IEnumerable<ChatMessage> messages,
+            ChatOptions? options = null,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("The rewriter never streams.");
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public void Dispose()
+        {
+        }
     }
 }

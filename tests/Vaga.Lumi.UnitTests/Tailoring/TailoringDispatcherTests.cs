@@ -178,6 +178,147 @@ public sealed class TailoringDispatcherTests
         Assert.Equal(0, world.Backlog.Saves);
     }
 
+    private const string GoodAnswer =
+        """{"bullets":[{"id":"b1","text":"Desenvolvi a API em C#"},{"id":"b2","text":"Conduzi a migração"}]}""";
+
+    [Fact]
+    public async Task Llm_GoodAnswer_IsReadyWithRewrittenText()
+    {
+        var world = new World();
+        var row = world.PendingLlm(jobSkills: [CSharp]);
+        world.Rewriter.Answers.Enqueue(Answered(GoodAnswer, new ModelUsage(300, 40, Estimated: false)));
+
+        var report = await world.Dispatcher().GenerateAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(new TailoringReport(Ready: 1, Failed: 0), report);
+        Assert.Equal(TailoringStatus.Ready, row.Status);
+        Assert.Equal(
+            ["Desenvolvi a API em C#", "Conduzi a migração"],
+            row.Document!.Experience[0].Bullets.Select(bullet => bullet.Text));
+        Assert.Equal(row.Document, world.Renderer.Drawn.Single());
+        Assert.Equal(2, row.RewrittenBullets);
+        Assert.Equal("test-model", row.Model);
+        Assert.Equal(300, row.InputTokens);
+        Assert.Equal(40, row.OutputTokens);
+        Assert.False(row.TokensEstimated);
+    }
+
+    [Fact]
+    public async Task Llm_Prompt_Carries_TheRulesSelection_TheTitle_AndTheAdvert()
+    {
+        var world = new World();
+        world.PendingLlm(jobSkills: [CSharp], advert: "Vaga para APIs");
+        world.Rewriter.Answers.Enqueue(Answered(GoodAnswer, new ModelUsage(1, 1, Estimated: false)));
+
+        await world.Dispatcher().GenerateAsync(TestContext.Current.CancellationToken);
+
+        var prompt = world.Rewriter.Prompts.Single();
+        Assert.Contains("Subi a API em C#", prompt.User, StringComparison.Ordinal);
+        Assert.Contains("Liderei a migração", prompt.User, StringComparison.Ordinal);
+        Assert.DoesNotContain("Escrevi o serviço em Go", prompt.User, StringComparison.Ordinal);
+        Assert.Contains("Desenvolvedora", prompt.User, StringComparison.Ordinal);
+        Assert.Contains("Vaga para APIs", prompt.User, StringComparison.Ordinal);
+        Assert.DoesNotContain("Ana Souza", prompt.User, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Llm_OneBadLine_KeepsItsOriginal()
+    {
+        var world = new World();
+        var row = world.PendingLlm(jobSkills: [CSharp]);
+        world.Rewriter.Answers.Enqueue(Answered(
+            """{"bullets":[{"id":"b1","text":"Desenvolvi a API em C#"},{"id":"b2","text":"Conduzi a migração para PostgreSQL"}]}""",
+            new ModelUsage(1, 1, Estimated: false)));
+
+        await world.Dispatcher().GenerateAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(TailoringStatus.Ready, row.Status);
+        Assert.Equal(
+            ["Desenvolvi a API em C#", "Liderei a migração"],
+            row.Document!.Experience[0].Bullets.Select(bullet => bullet.Text));
+        Assert.Equal(1, row.RewrittenBullets);
+    }
+
+    [Theory]
+    [InlineData("não é JSON")]
+    [InlineData("""{"bullets":[{"id":"b1","text":"só uma"}]}""")]
+    public async Task Llm_UnusableAnswer_FailsModelOutputInvalid_AndRecordsUsage(string answer)
+    {
+        var world = new World();
+        var row = world.PendingLlm(jobSkills: [CSharp]);
+        world.Rewriter.Answers.Enqueue(Answered(answer, new ModelUsage(100, 10, Estimated: false)));
+
+        var report = await world.Dispatcher().GenerateAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(new TailoringReport(Ready: 0, Failed: 1), report);
+        Assert.Equal(TailoringFailure.ModelOutputInvalid, row.Failure);
+        Assert.Equal(100, row.InputTokens);
+        Assert.Equal(10, row.OutputTokens);
+        Assert.Empty(world.Renderer.Drawn);
+        Assert.Empty(world.Files.Written);
+    }
+
+    [Fact]
+    public async Task Llm_Unavailable_FailsModelUnavailable_AndNextRowRuns()
+    {
+        var world = new World();
+        var first = world.PendingLlm(jobSkills: [CSharp]);
+        var second = world.PendingLlm(jobSkills: [CSharp]);
+        world.Rewriter.Answers.Enqueue(new BulletRewriteResult(BulletRewriteStatus.Unavailable, "test-model", null, ModelUsage.None));
+        world.Rewriter.Answers.Enqueue(Answered(GoodAnswer, new ModelUsage(1, 1, Estimated: false)));
+
+        var report = await world.Dispatcher().GenerateAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(new TailoringReport(Ready: 1, Failed: 1), report);
+        Assert.Equal(TailoringFailure.ModelUnavailable, first.Failure);
+        Assert.Equal(0, first.InputTokens);
+        Assert.Equal(0, first.OutputTokens);
+        Assert.Equal(TailoringStatus.Ready, second.Status);
+    }
+
+    [Fact]
+    public async Task Llm_NotConfigured_FailsPendingRows()
+    {
+        var world = new World { Rewriter = { Configured = false } };
+        var row = world.PendingLlm(jobSkills: [CSharp]);
+
+        await world.Dispatcher().GenerateAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(TailoringStatus.Failed, row.Status);
+        Assert.Equal(TailoringFailure.ModelUnavailable, row.Failure);
+        Assert.Empty(world.Rewriter.Prompts);
+    }
+
+    [Fact]
+    public async Task Llm_NoUsage_RecordsEstimate()
+    {
+        var world = new World();
+        var row = world.PendingLlm(jobSkills: [CSharp]);
+        world.Rewriter.Answers.Enqueue(Answered(GoodAnswer, new ModelUsage(500, 60, Estimated: true)));
+
+        await world.Dispatcher().GenerateAsync(TestContext.Current.CancellationToken);
+
+        Assert.True(row.TokensEstimated);
+        Assert.Equal(500, row.InputTokens);
+    }
+
+    [Fact]
+    public async Task Rules_Row_NeverCallsRewriter()
+    {
+        var world = new World();
+        var row = world.Pending(baseVersion: 1, jobSkills: [CSharp]);
+
+        await world.Dispatcher().GenerateAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(TailoringStatus.Ready, row.Status);
+        Assert.Empty(world.Rewriter.Prompts);
+        Assert.Null(row.Model);
+        Assert.Null(row.RewrittenBullets);
+    }
+
+    private static BulletRewriteResult Answered(string answer, ModelUsage usage) =>
+        new(BulletRewriteStatus.Answered, "test-model", answer, usage);
+
     private sealed class World
     {
         public static readonly byte[] Pdf = [0x25, 0x50, 0x44, 0x46, 0x2D];
@@ -194,6 +335,16 @@ public sealed class TailoringDispatcherTests
 
         public TailoringPolicy Policy { get; } = new();
 
+        public FakeRewriter Rewriter { get; } = new();
+
+        public TailoredResume PendingLlm(IReadOnlyList<SkillKey> jobSkills, string? advert = null)
+        {
+            var row = TailoredResume.Request(User, Job, 1, TailoringMethod.Llm, Now);
+            Backlog.Rows.Add(new PendingTailoring(row, jobSkills, "Desenvolvedora Backend", advert));
+
+            return row;
+        }
+
         public TailoredResume Pending(int baseVersion, IReadOnlyList<SkillKey> jobSkills)
         {
             var row = TailoredResume.Request(User, Job, baseVersion, TailoringMethod.Rules, Now);
@@ -203,7 +354,25 @@ public sealed class TailoringDispatcherTests
         }
 
         public TailoringDispatcher Dispatcher() =>
-            new(Backlog, Resumes, Renderer, Files, Policy, new FixedTime(Now));
+            new(Backlog, Resumes, Renderer, Files, Rewriter, Policy, new FixedTime(Now));
+    }
+
+    private sealed class FakeRewriter : IBulletRewriter
+    {
+        public bool Configured { get; set; } = true;
+
+        public Queue<BulletRewriteResult> Answers { get; } = new();
+
+        public List<ChatPrompt> Prompts { get; } = [];
+
+        public bool IsConfigured => Configured;
+
+        public Task<BulletRewriteResult> RewriteAsync(ChatPrompt prompt, CancellationToken cancellationToken)
+        {
+            Prompts.Add(prompt);
+
+            return Task.FromResult(Answers.Dequeue());
+        }
     }
 
     private sealed class FakeBacklog : ITailoringBacklog
