@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 
 import {
+  answerAfterRefusal,
   fetchManualPrompt,
   promptFailureMessage,
   requestManual,
@@ -19,7 +20,8 @@ import {
  * panel after copying leaves no trace. The fingerprint stays here, never in the
  * text: an assistant cannot be trusted to repeat it, and the person never needs
  * to see it. When the server says the copy went stale, the prompt is fetched
- * again and the pasted answer is kept, so only the asking has to be redone.
+ * again and the pasted answer is dropped: sent with the new fingerprint it
+ * would pass, though it was written for lines that have changed.
  *
  * The caller fetches the first prompt when the person asks for the panel, so
  * the panel opens with something to copy.
@@ -81,6 +83,7 @@ export function ManualTailoring({
       }
 
       setMessage(requestMessage(result));
+      setAnswer((current) => answerAfterRefusal(result.reason, current));
 
       if (result.reason === "selectionChanged") {
         await load();
