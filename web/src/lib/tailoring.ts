@@ -13,10 +13,13 @@ export type TailoringStatus = "Pending" | "Ready" | "Failed";
 
 const STATUSES: readonly TailoringStatus[] = ["Pending", "Ready", "Failed"];
 
-/** How the lines were chosen: by the rules alone, or reworded by a model too. */
-export type TailoringMethod = "Rules" | "Llm";
+/**
+ * How the lines were chosen: by the rules alone, reworded by a model too, or
+ * reworded by an answer the person pasted from their own assistant.
+ */
+export type TailoringMethod = "Rules" | "Llm" | "Manual";
 
-const METHODS: readonly TailoringMethod[] = ["Rules", "Llm"];
+const METHODS: readonly TailoringMethod[] = ["Rules", "Llm", "Manual"];
 
 /** What the page sends: the API reads the method in lower case. */
 export type RequestMethod = "rules" | "llm";
@@ -45,7 +48,15 @@ export type ListResult =
   | { kind: "missing" }
   | { kind: "failed" };
 
-export type RequestFailure = "noResume" | "limit" | "notConfigured" | "budget" | "missing" | "failed";
+export type RequestFailure =
+  | "noResume"
+  | "limit"
+  | "notConfigured"
+  | "budget"
+  | "selectionChanged"
+  | "unreadableAnswer"
+  | "missing"
+  | "failed";
 
 /**
  * The API's titles for the two refusals that share a status with another one:
@@ -55,6 +66,15 @@ export type RequestFailure = "noResume" | "limit" | "notConfigured" | "budget" |
  */
 const NOT_CONFIGURED_TITLE = "No model is configured on this server.";
 const BUDGET_TITLE = "You have reached today's AI budget.";
+const SELECTION_CHANGED_TITLE = "The job or the résumé changed since the prompt was copied.";
+const UNREADABLE_ANSWER_TITLE = "The answer is not in the shape asked for.";
+
+/** The prompt to paste into one's own assistant, with the fingerprint the answer goes back with. */
+export type ManualPrompt = { prompt: string; fingerprint: string };
+
+export type ManualPromptResult =
+  | ({ kind: "ready" } & ManualPrompt)
+  | { kind: "failed"; reason: "noResume" | "missing" | "failed" };
 
 export type RequestResult =
   | { kind: "queued"; row: TailoredResume }
@@ -76,6 +96,10 @@ export const POLL_LIMIT = 30;
 
 export function listPath(slug: string): string {
   return `/api/jobs/${encodeURIComponent(slug)}/tailored-resumes`;
+}
+
+export function promptPath(slug: string): string {
+  return `${listPath(slug)}/prompt`;
 }
 
 export function pdfHref(id: string): string {
@@ -230,6 +254,73 @@ export async function requestTailored(
   method: RequestMethod,
   fetchImpl: typeof fetch = fetch,
 ): Promise<RequestResult> {
+  return post(slug, { method }, fetchImpl);
+}
+
+/**
+ * Hands the server an answer pasted from the person's own assistant, with the
+ * fingerprint of the prompt it answers, so a copy made before the job or the
+ * résumé changed is refused rather than printed against other lines.
+ */
+export async function requestManual(
+  slug: string,
+  answer: string,
+  fingerprint: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<RequestResult> {
+  return post(slug, { method: "manual", answer, fingerprint }, fetchImpl);
+}
+
+/** The prompt for the manual mode. Reading it creates nothing on the server. */
+export async function fetchManualPrompt(
+  slug: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<ManualPromptResult> {
+  const failed = (reason: "noResume" | "missing" | "failed"): ManualPromptResult => ({ kind: "failed", reason });
+
+  try {
+    const response = await fetchImpl(promptPath(slug), { cache: "no-store" });
+
+    if (response.status === 404) {
+      return failed("missing");
+    }
+
+    if (response.status === 409) {
+      return failed("noResume");
+    }
+
+    if (!response.ok) {
+      return failed("failed");
+    }
+
+    const body: unknown = await response.json();
+    const { prompt, fingerprint } = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
+
+    return typeof prompt === "string" && typeof fingerprint === "string" && /^[0-9a-f]{16}$/.test(fingerprint)
+      ? { kind: "ready", prompt, fingerprint }
+      : failed("failed");
+  } catch {
+    return failed("failed");
+  }
+}
+
+/** Why the prompt could not be built, in the reader's terms. */
+export function promptFailureMessage(reason: Extract<ManualPromptResult, { kind: "failed" }>["reason"]): string {
+  switch (reason) {
+    case "noResume":
+      return "Salve o seu currículo antes: o texto é montado a partir dele.";
+    case "missing":
+      return "Esta vaga não está mais no catálogo.";
+    case "failed":
+      return "Não foi possível montar o texto agora. Tente de novo.";
+  }
+}
+
+async function post(
+  slug: string,
+  body: Record<string, string>,
+  fetchImpl: typeof fetch,
+): Promise<RequestResult> {
   const failed = (reason: RequestFailure, retryAfterSeconds: number | null = null): RequestResult => ({
     kind: "failed",
     reason,
@@ -248,7 +339,7 @@ export async function requestTailored(
     response = await fetchImpl(listPath(slug), {
       method: "POST",
       headers: { [CSRF_HEADER]: token, "content-type": "application/json" },
-      body: JSON.stringify({ method }),
+      body: JSON.stringify(body),
       cache: "no-store",
     });
   } catch {
@@ -260,7 +351,19 @@ export async function requestTailored(
   }
 
   if (response.status === 409) {
-    return failed((await problemTitle(response)) === NOT_CONFIGURED_TITLE ? "notConfigured" : "noResume");
+    const title = await problemTitle(response);
+
+    return failed(
+      title === NOT_CONFIGURED_TITLE
+        ? "notConfigured"
+        : title === SELECTION_CHANGED_TITLE
+          ? "selectionChanged"
+          : "noResume",
+    );
+  }
+
+  if (response.status === 422) {
+    return failed((await problemTitle(response)) === UNREADABLE_ANSWER_TITLE ? "unreadableAnswer" : "failed");
   }
 
   if (response.status === 429) {
@@ -333,6 +436,10 @@ export function requestMessage(result: Extract<RequestResult, { kind: "failed" }
       return "Este servidor não tem um modelo de IA configurado. Gere por regras.";
     case "budget":
       return `Você chegou ao limite de uso da IA de hoje. Tente de novo ${waitText(result.retryAfterSeconds)}, ou gere por regras.`;
+    case "selectionChanged":
+      return "A vaga ou o currículo mudou depois que você copiou o texto. Copie de novo.";
+    case "unreadableAnswer":
+      return "Não encontrei a resposta no formato pedido. Cole a resposta inteira do assistente.";
     case "missing":
       return "Esta vaga não está mais no catálogo.";
     case "failed":
@@ -348,6 +455,7 @@ const FAILURES: Record<string, string> = {
   ModelUnavailable: "a IA não respondeu. Tente de novo mais tarde",
   ModelOutputInvalid: "a resposta da IA veio fora do formato e foi descartada",
   Interrupted: "um erro inesperado interrompeu a geração depois de a IA responder. Tente de novo",
+  SelectionChanged: "a vaga ou o currículo mudou depois que você colou a resposta. Copie o texto de novo",
 };
 
 /** One line saying where a generation stands, in the reader's terms. */
@@ -361,7 +469,11 @@ export function describeTailored(row: TailoredResume): string {
   }
 
   const parts = [
-    row.method === "Llm" ? `com IA (${row.model ?? "modelo"})` : "por regras",
+    row.method === "Llm"
+      ? `com IA (${row.model ?? "modelo"})`
+      : row.method === "Manual"
+        ? "com seu assistente"
+        : "por regras",
     `a partir da versão ${row.baseVersion}`,
   ];
 
@@ -371,7 +483,7 @@ export function describeTailored(row: TailoredResume): string {
       : `${row.matched.length} skills da vaga com evidência`,
   );
 
-  if (row.method === "Llm" && row.rewrittenBullets !== null && row.keptBullets !== null) {
+  if (row.method !== "Rules" && row.rewrittenBullets !== null && row.keptBullets !== null) {
     parts.push(`${row.rewrittenBullets} de ${row.keptBullets} linhas reescritas`);
   }
 

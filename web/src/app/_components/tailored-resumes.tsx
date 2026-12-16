@@ -2,16 +2,20 @@
 
 import { useCallback, useEffect, useState, useTransition } from "react";
 
+import { ManualTailoring } from "@/app/_components/manual-tailoring";
 import {
   POLL_INTERVAL_MS,
   POLL_LIMIT,
   describeTailored,
+  fetchManualPrompt,
   fetchTailored,
   hasPending,
   pdfHref,
+  promptFailureMessage,
   requestMessage,
   requestTailored,
   upsert,
+  type ManualPrompt,
   type RequestMethod,
   type TailoredResume,
 } from "@/lib/tailoring";
@@ -43,7 +47,9 @@ function when(value: string): string {
  * works then; what failed was a read, and the next poll may succeed.
  *
  * The model button is shown only when the server says a model is configured:
- * a button that can only answer "no model here" is worse than no button.
+ * a button that can only answer "no model here" is worse than no button. The
+ * manual mode needs nothing from the server's configuration, so its button is
+ * always there.
  */
 export function TailoredResumes({
   slug,
@@ -59,6 +65,7 @@ export function TailoredResumes({
   const [unreadable, setUnreadable] = useState(initial === null);
   const [message, setMessage] = useState<string | null>(null);
   const [polls, setPolls] = useState(0);
+  const [manualPrompt, setManualPrompt] = useState<ManualPrompt | null>(null);
   const [pending, startTransition] = useTransition();
 
   const refresh = useCallback(async () => {
@@ -106,6 +113,31 @@ export function TailoredResumes({
     });
   }
 
+  function queued(row: TailoredResume) {
+    setPolls(0);
+    setManualPrompt(null);
+    setItems((current) => upsert(current, row));
+  }
+
+  function toggleManual() {
+    if (manualPrompt !== null) {
+      setManualPrompt(null);
+      return;
+    }
+
+    startTransition(async () => {
+      setMessage(null);
+
+      const result = await fetchManualPrompt(slug);
+
+      if (result.kind === "ready") {
+        setManualPrompt({ prompt: result.prompt, fingerprint: result.fingerprint });
+      } else {
+        setMessage(promptFailureMessage(result.reason));
+      }
+    });
+  }
+
   function retry() {
     setPolls(0);
     void refresh();
@@ -120,6 +152,8 @@ export function TailoredResumes({
         {llmAvailable
           ? " Com IA, o modelo configurado reescreve essas linhas para a vaga, sem inventar números nem tecnologias: a linha que não passa na verificação volta ao texto original."
           : null}
+        {" "}Com o seu assistente, você copia o texto pronto para o assistente que já usa, cola a
+        resposta de volta e ela passa pela mesma verificação — sem chave e sem custo no servidor.
       </p>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -141,12 +175,25 @@ export function TailoredResumes({
             Gerar com IA
           </button>
         ) : null}
+        <button
+          type="button"
+          onClick={toggleManual}
+          disabled={pending || waiting}
+          aria-expanded={manualPrompt !== null}
+          className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-900 hover:bg-slate-50 disabled:opacity-60"
+        >
+          Gerar com meu assistente
+        </button>
         {message === null ? null : (
           <p role="alert" className="text-sm text-amber-700">
             {message}
           </p>
         )}
       </div>
+
+      {manualPrompt === null ? null : (
+        <ManualTailoring slug={slug} initialPrompt={manualPrompt} onQueued={queued} />
+      )}
 
       {stalled ? (
         <p role="status" className="text-sm text-amber-700">
