@@ -133,9 +133,9 @@ public static class SkillVocabulary
     /// folded the way <see cref="Fold"/> folds text, for a caller looking for skills named in prose.
     /// </summary>
     internal static IReadOnlyList<(string Key, IReadOnlyList<string> Terms)> Spellings { get; } =
-        [.. Table.Select(entry => (
+        [.. Table.Select<(string Key, string DisplayName, string[] Aliases), (string, IReadOnlyList<string>)>(entry => (
             entry.Key,
-            (IReadOnlyList<string>)[.. new[] { entry.Key, entry.DisplayName }
+            [.. new[] { entry.Key, entry.DisplayName }
                 .Concat(entry.Aliases)
                 .Select(Fold)
                 .Distinct(StringComparer.Ordinal)]))];

@@ -18,6 +18,7 @@ namespace Vaga.Lumi.Infrastructure.Llm;
 /// </remarks>
 internal static class ChatClientFactory
 {
+    /// <summary>Builds the client for <paramref name="options"/>' provider, with retries off.</summary>
     /// <exception cref="InvalidOperationException">When the options are incomplete, or the provider is None.</exception>
     public static IChatClient Create(LlmConnectionOptions options)
     {
@@ -54,10 +55,10 @@ internal static class ChatClientFactory
             .AsIChatClient();
     }
 
-    private static IChatClient Claude(LlmConnectionOptions options)
+    private static OwningChatClient Claude(LlmConnectionOptions options)
     {
         // The SDK's own base URL unless the operator points it at a proxy.
-        var client = options.Endpoint is { } endpoint
+        AnthropicClient client = options.Endpoint is { } endpoint
             ? new AnthropicClient
             {
                 ApiKey = options.ApiKey!,
@@ -72,6 +73,16 @@ internal static class ChatClientFactory
                 Timeout = options.Timeout,
             };
 
-        return client.AsIChatClient(options.Model!);
+        // The adapter does not own the SDK client, so the returned client does: disposing it at host
+        // shutdown releases the SDK's HTTP resources too.
+        try
+        {
+            return new OwningChatClient(client.AsIChatClient(options.Model!), client);
+        }
+        catch
+        {
+            client.Dispose();
+            throw;
+        }
     }
 }

@@ -205,6 +205,44 @@ public sealed class ChatBulletRewriterTests : IAsyncLifetime
         Assert.False(options.IsValid());
     }
 
+    /// <summary>The Anthropic adapter does not own its SDK client; the client the factory returns does.</summary>
+    [Fact]
+    public void Anthropic_Client_IsReleased_WithTheChatClient()
+    {
+        var owned = new CountingDisposable();
+        var client = new OwningChatClient(new StubChatClient(), owned);
+
+        client.Dispose();
+
+        Assert.Equal(1, owned.Disposed);
+    }
+
+    private sealed class CountingDisposable : IDisposable
+    {
+        public int Disposed { get; private set; }
+
+        public void Dispose() => Disposed++;
+    }
+
+    private sealed class StubChatClient : Microsoft.Extensions.AI.IChatClient
+    {
+        public Task<Microsoft.Extensions.AI.ChatResponse> GetResponseAsync(
+            IEnumerable<Microsoft.Extensions.AI.ChatMessage> messages,
+            Microsoft.Extensions.AI.ChatOptions? options = null,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public IAsyncEnumerable<Microsoft.Extensions.AI.ChatResponseUpdate> GetStreamingResponseAsync(
+            IEnumerable<Microsoft.Extensions.AI.ChatMessage> messages,
+            Microsoft.Extensions.AI.ChatOptions? options = null,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public void Dispose()
+        {
+        }
+    }
+
     [Fact]
     public void Options_ToString_NeverShowsTheKey()
     {
