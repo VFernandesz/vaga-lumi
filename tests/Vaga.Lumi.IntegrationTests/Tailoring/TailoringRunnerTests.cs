@@ -171,8 +171,12 @@ public sealed class TailoringRunnerTests : IAsyncLifetime, IDisposable
         Assert.Equal(70, row.OutputTokens);
         Assert.True(File.Exists(Path.Join(_root.FullName, row.FileKey!)));
 
-        var sent = chat.Messages.Single(message => message.Role == ChatRole.User).Text;
-        Assert.Contains("Vaga para APIs de pedidos", sent, StringComparison.Ordinal);
+        // The pass serves every pending row in the shared database, and other classes leave model
+        // rows pending; this row's prompt is the one carrying this job's advert.
+        var sent = chat.Messages
+            .Where(message => message.Role == ChatRole.User)
+            .Select(message => message.Text)
+            .Single(text => text.Contains("Vaga para APIs de pedidos", StringComparison.Ordinal));
         Assert.DoesNotContain("**", sent, StringComparison.Ordinal);
         Assert.DoesNotContain("Ana Souza", sent, StringComparison.Ordinal);
     }
