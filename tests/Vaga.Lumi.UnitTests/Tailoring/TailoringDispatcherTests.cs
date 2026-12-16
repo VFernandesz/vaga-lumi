@@ -221,6 +221,33 @@ public sealed class TailoringDispatcherTests
         Assert.DoesNotContain("Ana Souza", prompt.User, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Only the kept lines leave the server. Everything else in the résumé is personal or copied by
+    /// code, and a provider has no use for it.
+    /// </summary>
+    [Fact]
+    public async Task Llm_Prompt_Carries_Nothing_Of_TheResume_But_TheKeptLines()
+    {
+        var world = new World();
+        world.PendingLlm(jobSkills: [CSharp]);
+        world.Rewriter.Answers.Enqueue(Answered(GoodAnswer, new ModelUsage(1, 1, Estimated: false)));
+
+        await world.Dispatcher().GenerateAsync(TestContext.Current.CancellationToken);
+
+        var prompt = world.Rewriter.Prompts.Single();
+        var sent = prompt.System + prompt.User;
+
+        foreach (var secret in new[]
+        {
+            "Ana Souza", "Cabeçalho Sigiloso", "Recife", "ana@example.invalid", "0000-0000",
+            "Resumo que fica em casa", "Acme Pagamentos", "Engenheira Plena",
+            "Universidade Federal", "Ciência da Computação", "2015", "2024",
+        })
+        {
+            Assert.DoesNotContain(secret, sent, StringComparison.Ordinal);
+        }
+    }
+
     [Fact]
     public async Task Llm_OneBadLine_KeepsItsOriginal()
     {
@@ -407,12 +434,13 @@ public sealed class TailoringDispatcherTests
         public void Add(int version, string name)
         {
             var document = ResumeDocument.Create(
-                ResumeHeader.Create(name),
+                ResumeHeader.Create(name, "Cabeçalho Sigiloso", "Recife", "ana@example.invalid", "+55 81 0000-0000"),
+                summary: "Resumo que fica em casa",
                 experience:
                 [
                     ResumeExperience.Create(
-                        "Acme",
-                        "Dev",
+                        "Acme Pagamentos",
+                        "Engenheira Plena",
                         YearMonth.Of(2024, 3),
                         end: null,
                         [
@@ -420,7 +448,8 @@ public sealed class TailoringDispatcherTests
                             ResumeBullet.Create("Liderei a migração"),
                             ResumeBullet.Create("Subi a API em C#", ["C#"]),
                         ]),
-                ]);
+                ],
+                education: [ResumeEducation.Create("Universidade Federal", "Ciência da Computação", YearMonth.Of(2015, 2))]);
 
             var first = ResumeVersion.First(User, document, Now);
             var numbered = first;
