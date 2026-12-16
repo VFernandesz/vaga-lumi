@@ -11,6 +11,7 @@ import {
   readTailored,
   readTailoredList,
   requestMessage,
+  answerAfterRefusal,
   fetchManualPrompt,
   promptFailureMessage,
   requestManual,
@@ -464,7 +465,7 @@ describe("manual mode", () => {
 
   it("words the two new refusals", () => {
     expect(requestMessage({ kind: "failed", reason: "selectionChanged", retryAfterSeconds: null })).toBe(
-      "A vaga ou o currículo mudou depois que você copiou o texto. Copie de novo.",
+      "A vaga ou o currículo mudou depois que você copiou o texto. Copie o texto novo e peça ao assistente outra vez.",
     );
     expect(requestMessage({ kind: "failed", reason: "unreadableAnswer", retryAfterSeconds: null })).toBe(
       "Não encontrei a resposta no formato pedido. Cole a resposta inteira do assistente.",
@@ -474,5 +475,14 @@ describe("manual mode", () => {
   it("words why the prompt could not be built", () => {
     expect(promptFailureMessage("noResume")).toBe("Salve o seu currículo antes: o texto é montado a partir dele.");
     expect(promptFailureMessage("missing")).toBe("Esta vaga não está mais no catálogo.");
+  });
+
+  it("drops an answer written for a stale copy, so it cannot go back with the new fingerprint", () => {
+    expect(answerAfterRefusal("selectionChanged", "resposta antiga")).toBe("");
+  });
+
+  it("keeps the answer after any other refusal, so it can be fixed or sent again", () => {
+    expect(answerAfterRefusal("unreadableAnswer", "resposta")).toBe("resposta");
+    expect(answerAfterRefusal("limit", "resposta")).toBe("resposta");
   });
 });

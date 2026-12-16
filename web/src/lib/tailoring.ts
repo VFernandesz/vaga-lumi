@@ -304,6 +304,20 @@ export async function fetchManualPrompt(
   }
 }
 
+/**
+ * What stays in the answer box after the server refuses a paste.
+ *
+ * A stale copy empties it. The screen fetches a fresh prompt and fingerprint
+ * at that point, and an answer written for the old prompt sent with the new
+ * fingerprint would pass the server's comparison — printing lines written for
+ * a résumé or a job that has since changed. The person has to ask their
+ * assistant again. Any other refusal keeps the answer, which may only need
+ * fixing or sending again later.
+ */
+export function answerAfterRefusal(reason: RequestFailure, answer: string): string {
+  return reason === "selectionChanged" ? "" : answer;
+}
+
 /** Why the prompt could not be built, in the reader's terms. */
 export function promptFailureMessage(reason: Extract<ManualPromptResult, { kind: "failed" }>["reason"]): string {
   switch (reason) {
@@ -437,7 +451,7 @@ export function requestMessage(result: Extract<RequestResult, { kind: "failed" }
     case "budget":
       return `Você chegou ao limite de uso da IA de hoje. Tente de novo ${waitText(result.retryAfterSeconds)}, ou gere por regras.`;
     case "selectionChanged":
-      return "A vaga ou o currículo mudou depois que você copiou o texto. Copie de novo.";
+      return "A vaga ou o currículo mudou depois que você copiou o texto. Copie o texto novo e peça ao assistente outra vez.";
     case "unreadableAnswer":
       return "Não encontrei a resposta no formato pedido. Cole a resposta inteira do assistente.";
     case "missing":
