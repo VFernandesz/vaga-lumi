@@ -141,6 +141,18 @@ public sealed class TailoringDispatcher
             tailored = tailored with { Document = reworded! };
             rewritten = count;
         }
+        else if (row.Method == TailoringMethod.Manual)
+        {
+            var (reworded, count, failure) = FromPastedAnswer(pending, tailored.Document);
+
+            if (failure is not null)
+            {
+                return failure;
+            }
+
+            tailored = tailored with { Document = reworded! };
+            rewritten = count;
+        }
 
         byte[] pdf;
 
@@ -210,14 +222,49 @@ public sealed class TailoringDispatcher
             return (null, 0, TailoringFailure.ModelUnavailable);
         }
 
-        var answered = RewriteAnswer.Parse(result.Answer);
+        return Apply(selected, sent, RewriteAnswer.Parse(result.Answer), pending.JobSkills);
+    }
 
+    /// <summary>
+    /// Rewords the lines the rules kept with the answer the person pasted from their own assistant.
+    /// </summary>
+    /// <remarks>
+    /// The prompt is rebuilt from what the row is generated against now and its fingerprint
+    /// compared with the one the answer was pasted for: the job may have been synced between the
+    /// paste and this pass, and an answer about other lines must never be printed against these.
+    /// </remarks>
+    private static (ResumeDocument? Document, int Rewritten, TailoringFailure? Failure) FromPastedAnswer(
+        PendingTailoring pending,
+        ResumeDocument selected)
+    {
+        var sent = BulletIds.Enumerate(selected);
+        var prompt = ManualPrompt.For(pending.JobTitle, pending.JobSkills, pending.AdvertText, sent);
+
+        if (pending.Row.ManualFingerprint is not { } fingerprint || !ManualPrompt.Matches(fingerprint, prompt))
+        {
+            return (null, 0, TailoringFailure.SelectionChanged);
+        }
+
+        var answered = pending.Row.ManualAnswer is { } answer
+            ? RewriteAnswer.Parse(RewriteAnswer.Extract(answer))
+            : null;
+
+        return Apply(selected, sent, answered, pending.JobSkills);
+    }
+
+    /// <summary>Keeps what of an answer passes the check, for a model's answer and a pasted one alike.</summary>
+    private static (ResumeDocument? Document, int Rewritten, TailoringFailure? Failure) Apply(
+        ResumeDocument selected,
+        IReadOnlyList<SentBullet> sent,
+        IReadOnlyList<RewriteLine>? answered,
+        IReadOnlyList<SkillKey> jobSkills)
+    {
         if (answered is null)
         {
             return (null, 0, TailoringFailure.ModelOutputInvalid);
         }
 
-        var checkedLines = BulletRewriteCheck.Check(sent, answered, pending.JobSkills);
+        var checkedLines = BulletRewriteCheck.Check(sent, answered, jobSkills);
 
         if (!checkedLines.IsValid)
         {

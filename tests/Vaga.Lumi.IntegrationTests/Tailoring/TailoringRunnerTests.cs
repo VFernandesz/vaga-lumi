@@ -181,6 +181,37 @@ public sealed class TailoringRunnerTests : IAsyncLifetime, IDisposable
         Assert.DoesNotContain("Ana Souza", sent, StringComparison.Ordinal);
     }
 
+    /// <summary>A pasted answer goes through the real database, envelope and all, to a PDF.</summary>
+    [Fact]
+    public async Task A_ManualRow_IsChecked_AndPrinted()
+    {
+        var user = await SeedUserWithResumeAsync();
+        var slug = await SeedJobAsync(["postgres"]);
+        var id = await QueueManualRowAsync(
+            user,
+            slug,
+            "Aqui está:\n```json\n{\"bullets\":[{\"id\":\"b1\",\"text\":\"Migrei o monólito para PostgreSQL\"}]}\n```");
+
+        using var provider = Build();
+
+        await provider.GetRequiredService<TailoringRunner>()
+            .RunPassAsync(TestContext.Current.CancellationToken);
+
+        using var context = Context(user);
+        var row = await context.TailoredResumes.SingleAsync(
+            found => found.Id == id,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(TailoringStatus.Ready, row.Status);
+        Assert.Equal(
+            ["Migrei o monólito para PostgreSQL"],
+            row.Document!.Experience[0].Bullets.Select(bullet => bullet.Text));
+        Assert.Equal(1, row.RewrittenBullets);
+        Assert.Null(row.ManualAnswer);
+        Assert.Null(row.Model);
+        Assert.True(File.Exists(Path.Join(_root.FullName, row.FileKey!)));
+    }
+
     /// <summary>A host with no provider starts, and a model row left in the queue ends rather than waits.</summary>
     [Fact]
     public async Task With_NoProvider_TheWorkerStarts_AndAModelRow_Fails()
@@ -266,6 +297,23 @@ public sealed class TailoringRunnerTests : IAsyncLifetime, IDisposable
         using var context = Context(user);
         var job = await context.Jobs.SingleAsync(found => found.Slug == slug, TestContext.Current.CancellationToken);
         var row = TailoredResume.Request(user, job.Id, ResumeVersion.FirstVersion, TailoringMethod.Llm, Now);
+
+        context.TailoredResumes.Add(row);
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        return row.Id;
+    }
+
+    private async Task<Guid> QueueManualRowAsync(Guid user, string slug, string answer)
+    {
+        using var context = Context(user);
+        var job = await context.Jobs.SingleAsync(found => found.Slug == slug, TestContext.Current.CancellationToken);
+        var version = await context.ResumeVersions.SingleAsync(TestContext.Current.CancellationToken);
+
+        // The fingerprint the screen would hold for this job and résumé (no advert, so no conversion).
+        var selected = ResumeTailor.ByRules(version.Document, job.SkillKeys).Document;
+        var prompt = ManualPrompt.For(job.Title, job.SkillKeys, null, BulletIds.Enumerate(selected));
+        var row = TailoredResume.RequestManual(user, job.Id, ResumeVersion.FirstVersion, answer, prompt.Fingerprint, Now);
 
         context.TailoredResumes.Add(row);
         await context.SaveChangesAsync(TestContext.Current.CancellationToken);

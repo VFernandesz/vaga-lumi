@@ -182,6 +182,72 @@ public sealed class TailoringDispatcherTests
         """{"bullets":[{"id":"b1","text":"Desenvolvi a API em C#"},{"id":"b2","text":"Conduzi a migração"}]}""";
 
     [Fact]
+    public async Task Manual_Rewords_FromThePastedAnswer_AndNeverCallsTheModel()
+    {
+        var world = new World();
+        world.Rewriter.Configured = false;
+        var row = await world.PendingManual("Aqui está:\n```json\n" + GoodAnswer + "\n```\nBoa sorte!", jobSkills: [CSharp]);
+
+        var report = await world.Dispatcher().GenerateAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(new TailoringReport(Ready: 1, Failed: 0), report);
+        Assert.Empty(world.Rewriter.Prompts);
+        Assert.Equal(TailoringStatus.Ready, row.Status);
+        Assert.Equal(
+            ["Desenvolvi a API em C#", "Conduzi a migração"],
+            row.Document!.Experience[0].Bullets.Select(bullet => bullet.Text));
+        Assert.Equal(2, row.RewrittenBullets);
+        Assert.Null(row.Model);
+        Assert.Null(row.ManualAnswer);
+    }
+
+    [Fact]
+    public async Task Manual_FailsAsSelectionChanged_WhenTheJobChangedAfterThePaste()
+    {
+        var world = new World();
+        var row = await world.PendingManual(GoodAnswer, jobSkills: [CSharp, SkillKey.From("Go")], pastedFor: [CSharp]);
+
+        await world.Dispatcher().GenerateAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(TailoringStatus.Failed, row.Status);
+        Assert.Equal(TailoringFailure.SelectionChanged, row.Failure);
+        Assert.Empty(world.Renderer.Drawn);
+        Assert.Null(row.ManualAnswer);
+    }
+
+    [Theory]
+    [InlineData("não sei")]
+    [InlineData("""{"bullets":[{"id":"b1","text":"só uma"}]}""")]
+    public async Task Manual_FailsAsOutputInvalid_WhenTheAnswerIsNotTheShape(string answer)
+    {
+        var world = new World();
+        var row = await world.PendingManual(answer, jobSkills: [CSharp]);
+
+        await world.Dispatcher().GenerateAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(TailoringFailure.ModelOutputInvalid, row.Failure);
+        Assert.Null(row.ManualAnswer);
+        Assert.Empty(world.Renderer.Drawn);
+    }
+
+    [Fact]
+    public async Task Manual_KeepsTheOriginal_OfALineThatFailsTheCheck()
+    {
+        var world = new World();
+        var row = await world.PendingManual(
+            """{"bullets":[{"id":"b1","text":"Desenvolvi a API em C# para 3 milhões de pedidos"},{"id":"b2","text":"Conduzi a migração"}]}""",
+            jobSkills: [CSharp]);
+
+        await world.Dispatcher().GenerateAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(TailoringStatus.Ready, row.Status);
+        Assert.Equal(
+            ["Subi a API em C#", "Conduzi a migração"],
+            row.Document!.Experience[0].Bullets.Select(bullet => bullet.Text));
+        Assert.Equal(1, row.RewrittenBullets);
+    }
+
+    [Fact]
     public async Task Llm_GoodAnswer_IsReadyWithRewrittenText()
     {
         var world = new World();
@@ -395,6 +461,23 @@ public sealed class TailoringDispatcherTests
         {
             var row = TailoredResume.Request(User, Job, 1, TailoringMethod.Llm, Now);
             Backlog.Rows.Add(new PendingTailoring(row, jobSkills, "Desenvolvedora Backend", advert));
+
+            return row;
+        }
+
+        public async Task<TailoredResume> PendingManual(
+            string answer,
+            IReadOnlyList<SkillKey> jobSkills,
+            IReadOnlyList<SkillKey>? pastedFor = null)
+        {
+            // The fingerprint the screen would have been given for the skills the job had when the
+            // prompt was copied, which is what the API checked before creating the row.
+            var version = await Resumes.GetAsync(1, CancellationToken.None);
+            var selected = ResumeTailor.ByRules(version!.Document, pastedFor ?? jobSkills).Document;
+            var prompt = ManualPrompt.For("Desenvolvedora Backend", pastedFor ?? jobSkills, null, BulletIds.Enumerate(selected));
+
+            var row = TailoredResume.RequestManual(User, Job, 1, answer, prompt.Fingerprint, Now);
+            Backlog.Rows.Add(new PendingTailoring(row, jobSkills, "Desenvolvedora Backend", null));
 
             return row;
         }
