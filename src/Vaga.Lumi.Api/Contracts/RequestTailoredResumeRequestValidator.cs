@@ -29,7 +29,9 @@ internal sealed class RequestTailoredResumeRequestValidator : AbstractValidator<
             RuleFor(request => request.Answer)
                 .NotEmpty()
                 .Must(answer => answer is null || Encoding.UTF8.GetByteCount(answer) <= RewriteAnswer.MaxBytes)
-                .WithMessage($"The answer must be at most {RewriteAnswer.MaxBytes} bytes.");
+                .WithMessage($"The answer must be at most {RewriteAnswer.MaxBytes} bytes.")
+                .Must(answer => answer is null || !answer.Contains('\0', StringComparison.Ordinal))
+                .WithMessage("The answer cannot hold a NUL character.");
 
             RuleFor(request => request.Fingerprint)
                 .NotEmpty()

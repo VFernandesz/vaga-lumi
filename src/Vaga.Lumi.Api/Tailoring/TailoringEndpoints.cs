@@ -27,10 +27,10 @@ internal static class TailoringEndpoints
 
     /// <summary>
     /// A body that names a method, or a manual one with its pasted answer: an answer of the largest
-    /// size the validator accepts, every character of it escaped, still fits, so the validator — not
-    /// the transport — is what refuses an answer that is too long.
+    /// size the validator accepts, every character of it escaped to the six bytes of <c>\u0001</c>,
+    /// still fits, so the validator — not the transport — is what refuses an answer that is too long.
     /// </summary>
-    private const long MaxBodyBytes = 256 * 1024;
+    internal const long MaxBodyBytes = 512 * 1024;
 
     public static void MapTailoringEndpoints(this IEndpointRouteBuilder endpoints)
     {

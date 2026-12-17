@@ -46,6 +46,14 @@ internal sealed class TailoredResumeStore : ITailoredResumeStore
             throw new ArgumentOutOfRangeException(nameof(method), method, "Unknown tailoring method.");
         }
 
+        if (method == TailoringMethod.Manual)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(method),
+                method,
+                "A manual request carries an answer and goes through RequestManualAsync.");
+        }
+
         var jobId = await JobIdAsync(slug, cancellationToken).ConfigureAwait(false);
 
         if (jobId is not { } job)

@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Vaga.Lumi.Api.Tailoring;
 using Vaga.Lumi.Application.Tailoring;
 using Vaga.Lumi.Domain.Catalog;
 using Vaga.Lumi.Domain.Resumes;
@@ -439,25 +440,21 @@ public sealed class TailoringEndpointsTests : IAsyncLifetime
         Assert.Equal(0, await context.TailoredResumes.CountAsync(TestContext.Current.CancellationToken));
     }
 
-    /// <summary>The largest answer accepted, escaped to nearly twice its size, still fits the body limit.</summary>
+    /// <summary>
+    /// The largest answer accepted, every character of it escaped to six bytes (<c>\u0001</c>), still
+    /// fits the body limit, so an answer too long is told so by the validator. Checked as arithmetic:
+    /// the test server does not enforce a body limit, so a request could not show it.
+    /// </summary>
     [Fact]
-    public async Task Manual_Paste_OfTheLargestAnswer_FitsTheBodyLimit()
-    {
-        using var factory = Host(await SeedUserWithResumeAsync());
-        using var client = await SignedInClientAsync(factory);
-        var slug = await SeedJobAsync();
-        var answer = "{" + new string('"', 65_534) + "}";
-
-        using var response = await PasteAsync(client, slug, answer, await FingerprintAsync(client, slug));
-
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-    }
+    public void The_BodyLimit_Fits_TheLargestAnswer_FullyEscaped() =>
+        Assert.True(TailoringEndpoints.MaxBodyBytes >= (6L * RewriteAnswer.MaxBytes) + 1024);
 
     [Theory]
     [InlineData("""{"method":"manual","fingerprint":"0123456789abcdef"}""")]
     [InlineData("""{"method":"manual","answer":"{}"}""")]
     [InlineData("""{"method":"manual","answer":"{}","fingerprint":"0123456789ABCDEF"}""")]
     [InlineData("""{"method":"manual","answer":"","fingerprint":"0123456789abcdef"}""")]
+    [InlineData("""{"method":"manual","answer":"{\u0000}","fingerprint":"0123456789abcdef"}""")]
     [InlineData("""{"method":"rules","answer":"{}"}""")]
     [InlineData("""{"method":"llm","fingerprint":"0123456789abcdef"}""")]
     [InlineData("""{"answer":"{}","fingerprint":"0123456789abcdef"}""")]

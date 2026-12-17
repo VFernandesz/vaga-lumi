@@ -202,6 +202,12 @@ public sealed class TailoredResume : IUserOwned
         ArgumentOutOfRangeException.ThrowIfGreaterThan(answer.Length, ManualAnswerMaxLength, nameof(answer));
         ArgumentNullException.ThrowIfNull(fingerprint);
 
+        // PostgreSQL text cannot hold it, so it is refused here rather than by the database.
+        if (answer.Contains('\0', StringComparison.Ordinal))
+        {
+            throw new ArgumentException("An answer cannot hold a NUL character.", nameof(answer));
+        }
+
         if (fingerprint.Length != FingerprintLength || !fingerprint.All(char.IsAsciiHexDigitLower))
         {
             throw new ArgumentException("A fingerprint is 16 lowercase hexadecimal characters.", nameof(fingerprint));
