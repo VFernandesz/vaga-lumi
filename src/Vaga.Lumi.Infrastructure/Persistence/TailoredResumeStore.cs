@@ -12,6 +12,7 @@ internal sealed class TailoredResumeStore : ITailoredResumeStore
     private readonly ICurrentUser _currentUser;
     private readonly TailoringPolicy _policy;
     private readonly LlmPolicy _llm;
+    private readonly IMarkdownSanitizer _sanitizer;
     private readonly TimeProvider _time;
 
     public TailoredResumeStore(
@@ -19,18 +20,21 @@ internal sealed class TailoredResumeStore : ITailoredResumeStore
         ICurrentUser currentUser,
         TailoringPolicy policy,
         LlmPolicy llm,
+        IMarkdownSanitizer sanitizer,
         TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(currentUser);
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(llm);
+        ArgumentNullException.ThrowIfNull(sanitizer);
         ArgumentNullException.ThrowIfNull(time);
 
         _context = context;
         _currentUser = currentUser;
         _policy = policy;
         _llm = llm;
+        _sanitizer = sanitizer;
         _time = time;
     }
 
@@ -283,7 +287,7 @@ internal sealed class TailoredResumeStore : ITailoredResumeStore
         var prompt = ManualPrompt.For(
             job.Title,
             job.SkillKeys,
-            AdvertText.From(job.DescriptionMarkdown),
+            AdvertText.From(job.DescriptionMarkdown, _sanitizer),
             sent);
 
         return (current.Version, prompt, sent);

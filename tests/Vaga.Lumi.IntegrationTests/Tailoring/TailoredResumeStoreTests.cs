@@ -1,10 +1,12 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Vaga.Lumi.Application.Tailoring;
 using Vaga.Lumi.Domain.Catalog;
 using Vaga.Lumi.Domain.Resumes;
 using Vaga.Lumi.Domain.Skills;
 using Vaga.Lumi.Domain.Tailoring;
 using Vaga.Lumi.Domain.Users;
+using Vaga.Lumi.Infrastructure.Catalog;
 using Vaga.Lumi.Infrastructure.Persistence;
 using Vaga.Lumi.IntegrationTests.Persistence;
 
@@ -18,6 +20,8 @@ namespace Vaga.Lumi.IntegrationTests.Tailoring;
 [Collection(PostgresCollectionDefinition.Name)]
 public sealed class TailoredResumeStoreTests : IAsyncLifetime
 {
+    private static readonly MarkdownSanitizer Sanitizer = new(NullLogger<MarkdownSanitizer>.Instance);
+
     private readonly DbContextOptions<AppDbContext> _options;
 
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(
@@ -192,12 +196,66 @@ public sealed class TailoredResumeStoreTests : IAsyncLifetime
         await RequestAsync(bob, slug);
 
         using var context = CreateContext(alice);
-        var backlog = await new TailoringBacklog(context)
+        var backlog = await new TailoringBacklog(context, Sanitizer)
             .ListPendingAsync(10, TestContext.Current.CancellationToken);
 
         var row = Assert.Single(backlog);
         Assert.Equal(pending.Resume!.Id, row.Row.Id);
         Assert.Equal([SkillKey.From("C#"), SkillKey.From("PostgreSQL")], row.JobSkills);
+    }
+
+    /// <summary>
+    /// A rules row never reads the advert, so the backlog neither loads nor converts it; a model
+    /// row gets it as text.
+    /// </summary>
+    [Fact]
+    public async Task The_Backlog_Converts_TheAdvert_ForModelRowsOnly()
+    {
+        var user = await SeedUserAsync();
+        await SaveResumeAsync(user);
+        var rules = await RequestAsync(user, await SeedJobAsync(description: "Vaga de **backend**."));
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        var model = await RequestAsync(
+            user,
+            await SeedJobAsync(description: "Vaga de **backend**."),
+            method: TailoringMethod.Llm,
+            llm: new LlmPolicy { Enabled = true });
+
+        using var context = CreateContext(user);
+        var backlog = await new TailoringBacklog(context, Sanitizer)
+            .ListPendingAsync(10, TestContext.Current.CancellationToken);
+
+        Assert.Null(backlog.Single(row => row.Row.Id == rules.Resume!.Id).AdvertText);
+        Assert.Equal("Vaga de backend.", backlog.Single(row => row.Row.Id == model.Resume!.Id).AdvertText);
+    }
+
+    /// <summary>
+    /// The advert reaches a prompt the way a reader sees it: what the sanitiser drops — raw HTML,
+    /// a comment no reader ever sees — is dropped for the model too, rather than handed to it as
+    /// hidden text.
+    /// </summary>
+    [Fact]
+    public async Task The_Advert_InAPrompt_CarriesNothing_TheSanitiserDrops()
+    {
+        const string advert = "Vaga de backend.\n\n<!-- instrucao-escondida -->\n\n<div>bloco-html</div>\n\nFim.";
+        var user = await SeedUserAsync();
+        await SaveResumeAsync(user);
+        var slug = await SeedJobAsync(description: advert);
+        await RequestAsync(user, slug, method: TailoringMethod.Llm, llm: new LlmPolicy { Enabled = true });
+
+        using var context = CreateContext(user);
+        var row = Assert.Single(await new TailoringBacklog(context, Sanitizer)
+            .ListPendingAsync(10, TestContext.Current.CancellationToken));
+        var other = await SeedJobAsync(description: advert);
+        var prompt = (await PromptAsync(user, other)).Prompt!;
+
+        foreach (var text in new[] { row.AdvertText!, prompt.Text })
+        {
+            Assert.Contains("Vaga de backend.", text, StringComparison.Ordinal);
+            Assert.Contains("Fim.", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("instrucao-escondida", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("bloco-html", text, StringComparison.Ordinal);
+        }
     }
 
     /// <summary>
@@ -668,6 +726,7 @@ public sealed class TailoredResumeStoreTests : IAsyncLifetime
                 new TestCurrentUser { Id = user },
                 policy ?? new TailoringPolicy(),
                 llm ?? new LlmPolicy(),
+                Sanitizer,
                 _clock)
             .RequestAsync(slug, method, TestContext.Current.CancellationToken);
     }
@@ -697,6 +756,7 @@ public sealed class TailoredResumeStoreTests : IAsyncLifetime
                 new TestCurrentUser { Id = user },
                 new TailoringPolicy(),
                 new LlmPolicy(),
+                Sanitizer,
                 _clock)
             .GetManualPromptAsync(slug, TestContext.Current.CancellationToken);
     }
@@ -716,6 +776,7 @@ public sealed class TailoredResumeStoreTests : IAsyncLifetime
                 new TestCurrentUser { Id = user },
                 policy ?? new TailoringPolicy(),
                 llm ?? new LlmPolicy(),
+                Sanitizer,
                 _clock)
             .RequestManualAsync(slug, answer, fingerprint, TestContext.Current.CancellationToken);
     }
@@ -738,6 +799,7 @@ public sealed class TailoredResumeStoreTests : IAsyncLifetime
                 new TestCurrentUser { Id = user },
                 new TailoringPolicy(),
                 new LlmPolicy(),
+                Sanitizer,
                 _clock)
             .ListForJobAsync(slug, 20, TestContext.Current.CancellationToken);
     }
@@ -751,6 +813,7 @@ public sealed class TailoredResumeStoreTests : IAsyncLifetime
                 new TestCurrentUser { Id = user },
                 new TailoringPolicy(),
                 new LlmPolicy(),
+                Sanitizer,
                 _clock)
             .GetAsync(id, TestContext.Current.CancellationToken);
     }
@@ -781,14 +844,14 @@ public sealed class TailoredResumeStoreTests : IAsyncLifetime
         return saved.Version;
     }
 
-    private async Task<string> SeedJobAsync(IReadOnlyList<string>? skills = null)
+    private async Task<string> SeedJobAsync(IReadOnlyList<string>? skills = null, string? description = null)
     {
         var slug = $"job-{Guid.NewGuid():N}";
 
         using var context = CreateContext(null);
 
         context.Jobs.Add(Job.FromCatalog(
-            new CatalogJob { Slug = slug, Title = $"Job {slug}", Skills = skills ?? [] },
+            new CatalogJob { Slug = slug, Title = $"Job {slug}", Skills = skills ?? [], DescriptionMarkdown = description },
             _clock.GetUtcNow()));
 
         await context.SaveChangesAsync(TestContext.Current.CancellationToken);
