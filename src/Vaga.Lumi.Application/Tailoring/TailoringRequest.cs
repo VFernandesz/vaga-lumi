@@ -35,6 +35,12 @@ public enum TailoringRequestOutcome
 
     /// <summary>A pasted answer holds nothing in the shape the prompt asked for.</summary>
     AnswerUnreadable = 9,
+
+    /// <summary>
+    /// A pasted answer is in the shape asked for but not about exactly the lines sent: one is
+    /// missing, repeated or extra, or the answer came from a chat about other lines.
+    /// </summary>
+    AnswerMismatch = 10,
 }
 
 /// <summary>
@@ -74,6 +80,9 @@ public sealed record TailoringRequest(
 
     public static TailoringRequest AnswerUnreadable { get; } =
         new(TailoringRequestOutcome.AnswerUnreadable, null, null);
+
+    public static TailoringRequest AnswerMismatch { get; } =
+        new(TailoringRequestOutcome.AnswerMismatch, null, null);
 }
 
 /// <summary>Whether a prompt for the manual mode could be built.</summary>

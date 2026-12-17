@@ -222,7 +222,7 @@ public sealed class TailoringDispatcher
             return (null, 0, TailoringFailure.ModelUnavailable);
         }
 
-        return Apply(selected, sent, RewriteAnswer.Parse(result.Answer), pending.JobSkills);
+        return Apply(selected, sent, RewriteAnswer.Parse(result.Answer), pending.JobSkills, tag: null);
     }
 
     /// <summary>
@@ -232,12 +232,15 @@ public sealed class TailoringDispatcher
     /// The prompt is rebuilt from what the row is generated against now and its fingerprint
     /// compared with the one the answer was pasted for: the job may have been synced between the
     /// paste and this pass, and an answer about other lines must never be printed against these.
+    /// The ids carry the tag of these lines' text (<see cref="BulletIds.TagFor"/>), so an answer
+    /// copied from a chat about other lines does not name them.
     /// </remarks>
     private static (ResumeDocument? Document, int Rewritten, TailoringFailure? Failure) FromPastedAnswer(
         PendingTailoring pending,
         ResumeDocument selected)
     {
-        var sent = BulletIds.Enumerate(selected);
+        var tag = BulletIds.TagFor(selected);
+        var sent = BulletIds.Enumerate(selected, tag);
         var prompt = ManualPrompt.For(pending.JobTitle, pending.JobSkills, pending.AdvertText, sent);
 
         if (pending.Row.ManualFingerprint is not { } fingerprint || !ManualPrompt.Matches(fingerprint, prompt))
@@ -249,7 +252,7 @@ public sealed class TailoringDispatcher
             ? RewriteAnswer.Parse(RewriteAnswer.Extract(answer))
             : null;
 
-        return Apply(selected, sent, answered, pending.JobSkills);
+        return Apply(selected, sent, answered, pending.JobSkills, tag);
     }
 
     /// <summary>Keeps what of an answer passes the check, for a model's answer and a pasted one alike.</summary>
@@ -257,7 +260,8 @@ public sealed class TailoringDispatcher
         ResumeDocument selected,
         IReadOnlyList<SentBullet> sent,
         IReadOnlyList<RewriteLine>? answered,
-        IReadOnlyList<SkillKey> jobSkills)
+        IReadOnlyList<SkillKey> jobSkills,
+        string? tag)
     {
         if (answered is null)
         {
@@ -271,6 +275,6 @@ public sealed class TailoringDispatcher
             return (null, 0, TailoringFailure.ModelOutputInvalid);
         }
 
-        return (BulletIds.Replace(selected, checkedLines.TextById), checkedLines.Rewritten, null);
+        return (BulletIds.Replace(selected, checkedLines.TextById, tag), checkedLines.Rewritten, null);
     }
 }

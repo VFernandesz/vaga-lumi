@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using Vaga.Lumi.Domain.Resumes;
 
 namespace Vaga.Lumi.Domain.Tailoring;
@@ -18,6 +20,11 @@ public sealed record RewriteLine(string Id, string Text);
 /// the person to whoever reads the prompt. Only the text of a line is ever put back. The company,
 /// the role, the dates and the line's skill tags are copied from the document, so an answer has no
 /// way to change them.
+/// <para>
+/// A tag, when given, is appended to every id (<c>b1-3fa2</c>). The manual mode uses the one
+/// <see cref="TagFor"/> derives from the lines' text, so that an answer pasted from a chat about
+/// other lines — another job's, say — names ids these lines do not have and is refused whole.
+/// </para>
 /// </remarks>
 public static class BulletIds
 {
@@ -28,21 +35,37 @@ public static class BulletIds
     public const int MaxSent = 40;
 
     /// <summary>The document's lines in printed order, at most <see cref="MaxSent"/>, with their ids.</summary>
-    public static IReadOnlyList<SentBullet> Enumerate(ResumeDocument document)
+    public static IReadOnlyList<SentBullet> Enumerate(ResumeDocument document, string? tag = null)
     {
         ArgumentNullException.ThrowIfNull(document);
 
-        return [.. document.Experience
-            .SelectMany(job => job.Bullets)
-            .Take(MaxSent)
-            .Select((bullet, index) => new SentBullet(IdAt(index), bullet))];
+        return [.. Sent(document).Select((bullet, index) => new SentBullet(IdAt(index, tag), bullet))];
     }
+
+    /// <summary>
+    /// Four lowercase hexadecimal characters of the SHA-256 of the text of the lines
+    /// <see cref="Enumerate"/> would send: the same lines give the same tag, other lines another.
+    /// </summary>
+    public static string TagFor(ResumeDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+
+        var text = string.Join('\n', Sent(document).Select(bullet => bullet.Text));
+
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..4];
+    }
+
+    private static IEnumerable<ResumeBullet> Sent(ResumeDocument document) =>
+        document.Experience.SelectMany(job => job.Bullets).Take(MaxSent);
 
     /// <summary>
     /// A copy of <paramref name="document"/> with the text of the lines named in
     /// <paramref name="textById"/> replaced, and everything else as it was.
     /// </summary>
-    public static ResumeDocument Replace(ResumeDocument document, IReadOnlyDictionary<string, string> textById)
+    public static ResumeDocument Replace(
+        ResumeDocument document,
+        IReadOnlyDictionary<string, string> textById,
+        string? tag = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(textById);
@@ -56,7 +79,7 @@ public static class BulletIds
                 job.Start,
                 job.End,
                 [.. job.Bullets.Select(bullet =>
-                    textById.TryGetValue(IdAt(index++), out var text)
+                    textById.TryGetValue(IdAt(index++, tag), out var text)
                         ? ResumeBullet.Create(text, [.. bullet.Skills.Select(skill => skill.Value)])
                         : bullet)]))
             .ToList();
@@ -69,6 +92,8 @@ public static class BulletIds
             document.Skills);
     }
 
-    private static string IdAt(int index) =>
-        string.Create(CultureInfo.InvariantCulture, $"b{index + 1}");
+    private static string IdAt(int index, string? tag) =>
+        tag is null
+            ? string.Create(CultureInfo.InvariantCulture, $"b{index + 1}")
+            : string.Create(CultureInfo.InvariantCulture, $"b{index + 1}-{tag}");
 }

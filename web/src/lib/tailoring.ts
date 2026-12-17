@@ -55,6 +55,7 @@ export type RequestFailure =
   | "budget"
   | "selectionChanged"
   | "unreadableAnswer"
+  | "answerMismatch"
   | "missing"
   | "failed";
 
@@ -68,6 +69,7 @@ const NOT_CONFIGURED_TITLE = "No model is configured on this server.";
 const BUDGET_TITLE = "You have reached today's AI budget.";
 const SELECTION_CHANGED_TITLE = "The job or the résumé changed since the prompt was copied.";
 const UNREADABLE_ANSWER_TITLE = "The answer is not in the shape asked for.";
+const ANSWER_MISMATCH_TITLE = "The answer is not about the lines that were sent.";
 
 /** The prompt to paste into one's own assistant, with the fingerprint the answer goes back with. */
 export type ManualPrompt = { prompt: string; fingerprint: string };
@@ -377,7 +379,15 @@ async function post(
   }
 
   if (response.status === 422) {
-    return failed((await problemTitle(response)) === UNREADABLE_ANSWER_TITLE ? "unreadableAnswer" : "failed");
+    const title = await problemTitle(response);
+
+    return failed(
+      title === UNREADABLE_ANSWER_TITLE
+        ? "unreadableAnswer"
+        : title === ANSWER_MISMATCH_TITLE
+          ? "answerMismatch"
+          : "failed",
+    );
   }
 
   if (response.status === 429) {
@@ -454,6 +464,8 @@ export function requestMessage(result: Extract<RequestResult, { kind: "failed" }
       return "A vaga ou o currículo mudou depois que você copiou o texto. Copie o texto novo e peça ao assistente outra vez.";
     case "unreadableAnswer":
       return "Não encontrei a resposta no formato pedido. Cole a resposta inteira do assistente.";
+    case "answerMismatch":
+      return "A resposta não traz exatamente as linhas do texto copiado. Cole a resposta inteira, da conversa em que você colou este texto.";
     case "missing":
       return "Esta vaga não está mais no catálogo.";
     case "failed":

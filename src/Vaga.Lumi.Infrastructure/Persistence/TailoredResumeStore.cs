@@ -195,10 +195,16 @@ internal sealed class TailoredResumeStore : ITailoredResumeStore
             return TailoringRequest.SelectionChanged;
         }
 
-        // Read now so a wrong paste is told at once; the worker reads it again with the check.
-        if (RewriteAnswer.Parse(RewriteAnswer.Extract(answer)) is null)
+        // Read and matched against the lines now, so a wrong paste is told at once and spends
+        // nothing; the worker reads it again, with the rest of the check.
+        if (RewriteAnswer.Parse(RewriteAnswer.Extract(answer)) is not { } lines)
         {
             return TailoringRequest.AnswerUnreadable;
+        }
+
+        if (!BulletRewriteCheck.Check(built.Sent, lines, job.SkillKeys).IsValid)
+        {
+            return TailoringRequest.AnswerMismatch;
         }
 
         var requested = TailoredResume.RequestManual(Owner(), job.Id, built.Version, answer, fingerprint, now);
@@ -247,14 +253,14 @@ internal sealed class TailoredResumeStore : ITailoredResumeStore
     }
 
     /// <summary>
-    /// The manual prompt for the current base version and the version it was built from;
-    /// <see langword="null"/> when there is no base résumé.
+    /// The manual prompt for the current base version, the version it was built from and the lines
+    /// it sends; <see langword="null"/> when there is no base résumé.
     /// </summary>
     /// <remarks>
     /// The same path the worker takes — the rules' selection, the ids, the advert converted by
     /// <see cref="AdvertText"/> — so the two arrive at the same text and the same fingerprint.
     /// </remarks>
-    private async Task<(int Version, ManualPrompt Prompt)?> BuildManualPromptAsync(
+    private async Task<(int Version, ManualPrompt Prompt, IReadOnlyList<SentBullet> Sent)?> BuildManualPromptAsync(
         JobSource job,
         CancellationToken cancellationToken)
     {
@@ -270,13 +276,14 @@ internal sealed class TailoredResumeStore : ITailoredResumeStore
         }
 
         var selected = ResumeTailor.ByRules(current.Document, job.SkillKeys).Document;
+        var sent = BulletIds.Enumerate(selected, BulletIds.TagFor(selected));
         var prompt = ManualPrompt.For(
             job.Title,
             job.SkillKeys,
             AdvertText.From(job.DescriptionMarkdown),
-            BulletIds.Enumerate(selected));
+            sent);
 
-        return (current.Version, prompt);
+        return (current.Version, prompt, sent);
     }
 
     private Task<JobSource?> JobSourceAsync(string slug, CancellationToken cancellationToken) =>
