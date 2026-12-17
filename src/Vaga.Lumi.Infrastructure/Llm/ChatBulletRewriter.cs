@@ -111,11 +111,12 @@ internal sealed partial class ChatBulletRewriter : IBulletRewriter
 
     /// <summary>
     /// The provider's own counts, or an estimate of about four characters a token when it gave
-    /// none — so a call is never charged as free.
+    /// none — so a call is never charged as free. A count of no input is no count at all: every
+    /// prompt sent is read, so a provider reporting zero is reporting nothing.
     /// </summary>
     private static ModelUsage Usage(UsageDetails? usage, ChatPrompt prompt, string answer)
     {
-        if (usage is { InputTokenCount: { } input, OutputTokenCount: { } output })
+        if (usage is { InputTokenCount: > 0 and var input, OutputTokenCount: { } output })
         {
             return new ModelUsage(Clamp(input), Clamp(output), Estimated: false);
         }

@@ -65,6 +65,19 @@ public sealed class ChatBulletRewriterTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task OpenAI_ZeroUsage_OnAnAnswer_Estimates()
+    {
+        // A provider that reports nothing spent on a prompt it plainly read would make the call free.
+        Stub(200, OpenAIBody(Answer, usage: true, input: 0, output: 0));
+
+        var result = await RewriteAsync(LlmProvider.OpenAI);
+
+        Assert.True(result.Usage.Estimated);
+        Assert.Equal((Prompt.System.Length + Prompt.User.Length) / 4, result.Usage.InputTokens);
+        Assert.Equal(Answer.Length / 4, result.Usage.OutputTokens);
+    }
+
+    [Fact]
     public async Task OpenAI_500_IsUnavailable_AndNotRetried()
     {
         Stub(500, """{"error":{"message":"boom"}}""");
@@ -291,7 +304,7 @@ public sealed class ChatBulletRewriterTests : IAsyncLifetime
             ? completion.GetInt32()
             : root.GetProperty("max_tokens").GetInt32();
 
-    private static string OpenAIBody(string content, bool usage) => JsonSerializer.Serialize(new Dictionary<string, object?>
+    private static string OpenAIBody(string content, bool usage, int input = 120, int output = 30) => JsonSerializer.Serialize(new Dictionary<string, object?>
     {
         ["id"] = "chatcmpl-1",
         ["object"] = "chat.completion",
@@ -307,7 +320,7 @@ public sealed class ChatBulletRewriterTests : IAsyncLifetime
             },
         },
         ["usage"] = usage
-            ? new Dictionary<string, object?> { ["prompt_tokens"] = 120, ["completion_tokens"] = 30, ["total_tokens"] = 150 }
+            ? new Dictionary<string, object?> { ["prompt_tokens"] = input, ["completion_tokens"] = output, ["total_tokens"] = input + output }
             : null,
     });
 
