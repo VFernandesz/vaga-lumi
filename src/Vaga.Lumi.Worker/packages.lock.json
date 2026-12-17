@@ -621,7 +621,7 @@
           "Serilog.Formatting.Compact": "[3.1.0, )",
           "Serilog.Settings.Configuration": "[11.0.1, )",
           "Serilog.Sinks.Console": "[6.1.2, )",
-          "System.Threading.RateLimiting": "[10.0.15, )",
+          "System.Threading.RateLimiting": "[11.0.1, )",
           "Vaga.Lumi.Application": "[1.0.0, )",
           "Vaga.Lumi.Domain": "[1.0.0, )"
         }
@@ -801,9 +801,9 @@
       },
       "System.Threading.RateLimiting": {
         "type": "CentralTransitive",
-        "requested": "[10.0.15, )",
-        "resolved": "10.0.15",
-        "contentHash": "3hkp+OP+GMUhMx77aPz1t40ClF3Prmh/NklskUy1KkZHfqriOdXBFRu8j9mDhp42GhB3yKnSfXaYunoUy/kADw=="
+        "requested": "[11.0.1, )",
+        "resolved": "11.0.1",
+        "contentHash": "LXEmKYNAGNlkkkqNgsJlEJ9L/oWkRk9eV8vGE+8qXjeM9cQWxqXPchIz1ArPDX/ajskYFOuUhsQy32HIDMAOHQ=="
       }
     }
   }
