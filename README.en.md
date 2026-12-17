@@ -207,6 +207,7 @@ even show, and the rules mode keeps working.
 | `LLM_MODEL` | The model, for example `llama3.1:8b`, `gpt-4o-mini`, `claude-opus-5-5` or `gemini-2.5-flash`. There is no default |
 | `LLM_API_KEY` | The provider's key, for OpenAI, Anthropic and Gemini. Never goes into the repository or to the browser |
 | `LLM_ENDPOINT` | The address of Ollama, or of a service compatible with the OpenAI API |
+| `LLM_TIMEOUT` | How long one call may take, as `hh:mm:ss` (default `00:01:30`, at most 10 minutes) |
 | `LLM_DAILY_TOKEN_LIMIT` | Token ceiling per person over 24 hours (default 200,000) |
 
 The calls are billed to whoever owns the key, and the ceiling is there to protect that account:
@@ -218,6 +219,30 @@ locally, with no key and without the resume leaving the machine.
 > what is sent without active billing may be used by Google to improve its products, and human
 > reviewers may read prompts and answers. The prompt carries lines of your resume. Use the free
 > tier with test data only; with a real resume, use a project with billing.
+
+**A local model through Compose.** The `ollama` profile starts Ollama with the rest, free and with
+no key. In `.env`:
+
+```
+LLM_PROVIDER=Ollama
+LLM_MODEL=llama3.1:8b
+LLM_ENDPOINT=http://ollama:11434
+LLM_TIMEOUT=00:03:00
+```
+
+Then `docker compose --profile ollama up -d`. With an NVIDIA card, add the GPU file:
+`docker compose -f compose.yaml -f compose.gpu.yaml --profile ollama up -d`.
+
+The longer time limit is for loading the model. On an 8 GB RTX 3060, `llama3.1:8b` answers in 2 to
+3 s once it is on the GPU, but loading it took 40 s, and almost 2 minutes the first time after the
+computer started. Ollama unloads the model after 5 minutes unused, and with the 90 s default the
+first generation of the day would fail. It works without a GPU too, only much slower: pick a smaller
+model or a larger `LLM_TIMEOUT` (at most 10 minutes).
+
+On the first start, a one-shot service downloads the model (about 5 GB for `llama3.1:8b`). On later
+starts it sees the model is already there and needs no internet. Ollama runs as non-root, publishes
+no port and sits on a network with no way out to the internet: what reads the resume has no way to
+send it anywhere.
 
 `docker compose down` stops it. Outside containers: `dotnet build`, `dotnet test`,
 `dotnet run --project src/Vaga.Lumi.Api`, and `cd web && npm ci && npm run dev`.

@@ -133,6 +133,24 @@ jobs:
             echo "ALLOWED_EMAIL=ci@example.invalid"
           } > .env
 
+      # The optional local model is not started here (its model is gigabytes), so its rule-12
+      # properties are checked on the resolved Compose model instead.
+      - name: Check the optional Ollama profile
+        run: |
+          docker compose config --quiet
+          docker compose -f compose.yaml -f compose.gpu.yaml --profile ollama config --quiet
+          model=$(docker compose --profile ollama config --format json)
+          echo "$model" | jq -e '
+            [.services | to_entries[] | select(.key | startswith("ollama"))] as $s
+            | ($s | length) == 3
+            and all($s[]; (.value.ports // []) == [])
+            and all($s[]; .value.cap_drop == ["ALL"])
+            and .services.ollama.user == "10001:10001"
+            and .services["ollama-pull"].user == "10001:10001"
+            and (.services.ollama.networks | keys) == ["llm"]
+            and .networks.llm.internal == true
+          ' > /dev/null
+
       - name: Build images
         run: docker compose build
 

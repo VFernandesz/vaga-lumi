@@ -190,7 +190,10 @@ The person pastes it into the assistant they already use and pastes the answer b
 runs the same check and prints the PDF. No key and no server spend. It is what makes the feature
 usable with a chat subscription and no API access.
 
-Done since: the manual mode (ADR 0027) and the `Gemini` adapter.
+Done since: the manual mode (ADR 0027), the `Gemini` adapter, and the optional Ollama Compose
+profile. Its image runs as root; the profile runs it as `uid 10001` instead, after a one-shot
+service that changes the owner of the models volume with `CAP_CHOWN` only. The server sits on an
+internal network with no route out, and a separate one-shot service downloads the model, so the
+container that reads the résumé can send it nowhere. See ARCHITECTURE.md.
 
-Also later: an optional Ollama Compose profile (its image runs as root and
-needs its own look under rule 12), and approach C's review screen.
+Also later: approach C's review screen.

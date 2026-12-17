@@ -1,0 +1,15 @@
+# Gives the local model every NVIDIA GPU, for machines that have one and the NVIDIA container
+# runtime (Docker Desktop on WSL 2 includes it). Kept out of compose.yaml because the reservation
+# fails where there is no NVIDIA GPU.
+#
+#   docker compose -f compose.yaml -f compose.gpu.yaml --profile ollama up -d
+
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
