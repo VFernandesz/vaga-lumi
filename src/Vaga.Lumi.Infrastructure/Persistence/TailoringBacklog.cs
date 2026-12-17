@@ -12,12 +12,15 @@ namespace Vaga.Lumi.Infrastructure.Persistence;
 internal sealed class TailoringBacklog : ITailoringBacklog
 {
     private readonly AppDbContext _context;
+    private readonly IMarkdownSanitizer _sanitizer;
 
-    public TailoringBacklog(AppDbContext context)
+    public TailoringBacklog(AppDbContext context, IMarkdownSanitizer sanitizer)
     {
         ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(sanitizer);
 
         _context = context;
+        _sanitizer = sanitizer;
     }
 
     public async Task<IReadOnlyList<PendingTailoring>> ListPendingAsync(
@@ -36,12 +39,23 @@ internal sealed class TailoringBacklog : ITailoringBacklog
             // Oldest first, the id breaking ties, for the reason the interest outbox gives: a
             // batch limit over an unstable order keeps returning a different arbitrary half.
             orderby tailored.RequestedAt, tailored.Id
-            select new { Tailored = tailored, job.SkillKeys, job.Title, job.DescriptionMarkdown })
+            // A rules row never reads the advert: it is neither loaded nor converted for one.
+            select new
+            {
+                Tailored = tailored,
+                job.SkillKeys,
+                job.Title,
+                Advert = tailored.Method == TailoringMethod.Rules ? null : job.DescriptionMarkdown,
+            })
             .Take(limit)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        return [.. rows.Select(row => new PendingTailoring(row.Tailored, row.SkillKeys, row.Title, AdvertText.From(row.DescriptionMarkdown)))];
+        return [.. rows.Select(row => new PendingTailoring(
+            row.Tailored,
+            row.SkillKeys,
+            row.Title,
+            AdvertText.From(row.Advert, _sanitizer)))];
     }
 
     public Task SaveAsync(CancellationToken cancellationToken) =>

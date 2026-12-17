@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Vaga.Lumi.Application.Abstractions;
 using Vaga.Lumi.Application.Tailoring;
@@ -27,6 +28,8 @@ namespace Vaga.Lumi.IntegrationTests.Tailoring;
 [Collection(PostgresCollectionDefinition.Name)]
 public sealed class TailoringRunnerTests : IAsyncLifetime, IDisposable
 {
+    private static readonly MarkdownSanitizer Sanitizer = new(NullLogger<MarkdownSanitizer>.Instance);
+
     private static readonly DateTimeOffset Now = new(2026, 12, 15, 12, 0, 0, TimeSpan.Zero);
 
     private readonly string _connectionString;
@@ -230,6 +233,7 @@ public sealed class TailoringRunnerTests : IAsyncLifetime, IDisposable
                 new TestCurrentUser { Id = user },
                 new TailoringPolicy(),
                 new LlmPolicy(),
+                Sanitizer,
                 TimeProvider.System);
 
             var prompt = (await store.GetManualPromptAsync(slug, cancellation)).Prompt!;
@@ -415,6 +419,7 @@ public sealed class TailoringRunnerTests : IAsyncLifetime, IDisposable
                 new TestCurrentUser { Id = user },
                 new TailoringPolicy(),
                 new LlmPolicy(),
+                Sanitizer,
                 new FakeTimeProvider(Now))
             .RequestAsync(slug, TailoringMethod.Rules, TestContext.Current.CancellationToken);
 

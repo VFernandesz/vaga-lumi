@@ -54,7 +54,7 @@ internal sealed partial class MarkdownSanitizer : IMarkdownSanitizer
     /// provider does not promise to send and this application does not promise to render, and each
     /// one is more surface for an advert to be surprising in.
     /// </summary>
-    private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder().Build();
+    internal static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder().Build();
 
     private readonly ILogger<MarkdownSanitizer> _logger;
 
