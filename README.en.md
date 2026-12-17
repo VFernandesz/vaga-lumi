@@ -138,7 +138,8 @@ into the assistant you already use — Claude, ChatGPT or another, on an ordinar
 — and paste the answer back. The server checks the answer exactly as it checks a model's, and the
 PDF comes out the same. No key is needed and it costs the server nothing. If the job or the resume
 changes between copying and pasting, the screen asks you to copy again rather than print lines that
-are no longer the ones that were sent.
+are no longer the ones that were sent. An answer pasted from the wrong chat, about other lines, is
+refused at once, without spending the day's limit.
 
 ## How it is built
 
