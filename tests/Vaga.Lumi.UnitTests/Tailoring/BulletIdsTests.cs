@@ -60,6 +60,45 @@ public sealed class BulletIdsTests
         Assert.Equal(resume.Skills, replaced.Skills);
     }
 
+    [Fact]
+    public void Enumerate_WithATag_SuffixesEveryId()
+    {
+        var sent = BulletIds.Enumerate(Resume(Job("Acme", Line("a1"), Line("a2"))), "3fa2");
+
+        Assert.Equal(["b1-3fa2", "b2-3fa2"], sent.Select(line => line.Id));
+    }
+
+    [Fact]
+    public void Replace_WithATag_TakesOnlyTheTaggedIds()
+    {
+        var resume = Resume(Job("Acme", Line("primeira"), Line("segunda")));
+
+        var replaced = BulletIds.Replace(
+            resume,
+            new Dictionary<string, string> { ["b1"] = "sem marca", ["b2-3fa2"] = "nova segunda" },
+            "3fa2");
+
+        Assert.Equal("primeira", replaced.Experience[0].Bullets[0].Text);
+        Assert.Equal("nova segunda", replaced.Experience[0].Bullets[1].Text);
+    }
+
+    [Fact]
+    public void TagFor_IsFourLowercaseHexDigits_AndStable()
+    {
+        var resume = Resume(Job("Acme", Line("primeira"), Line("segunda")));
+
+        var tag = BulletIds.TagFor(resume);
+
+        Assert.Matches("^[0-9a-f]{4}$", tag);
+        Assert.Equal(tag, BulletIds.TagFor(Resume(Job("Outra", Line("primeira"), Line("segunda")))));
+    }
+
+    [Fact]
+    public void TagFor_Changes_WithTheTextOfTheLines() =>
+        Assert.NotEqual(
+            BulletIds.TagFor(Resume(Job("Acme", Line("primeira"), Line("segunda")))),
+            BulletIds.TagFor(Resume(Job("Acme", Line("primeira"), Line("outra segunda")))));
+
     private static ResumeBullet Line(string text, params string[] skills) =>
         ResumeBullet.Create(text, skills);
 

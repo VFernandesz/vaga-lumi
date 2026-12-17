@@ -388,9 +388,9 @@ public sealed class TailoringEndpointsTests : IAsyncLifetime
         using var factory = Host(await SeedUserWithResumeAsync());
         using var client = await SignedInClientAsync(factory);
         var slug = await SeedJobAsync();
-        var fingerprint = await FingerprintAsync(client, slug);
+        var (answer, fingerprint) = await CopyAsync(client, slug);
 
-        using var response = await PasteAsync(client, slug, "```json\n" + PastedAnswer + "\n```", fingerprint);
+        using var response = await PasteAsync(client, slug, "```json\n" + answer + "\n```", fingerprint);
 
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         Assert.Equal("Manual", (await ReadAsync(response)).GetProperty("method").GetString());
@@ -422,6 +422,22 @@ public sealed class TailoringEndpointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal(
             "The answer is not in the shape asked for.",
+            (await ReadAsync(response)).GetProperty("title").GetString());
+    }
+
+    /// <summary>The shape is right, but the ids are plain: the answer is about other lines.</summary>
+    [Fact]
+    public async Task Manual_Paste_Answers422_WithTheLinesTitle()
+    {
+        using var factory = Host(await SeedUserWithResumeAsync());
+        using var client = await SignedInClientAsync(factory);
+        var slug = await SeedJobAsync();
+
+        using var response = await PasteAsync(client, slug, PastedAnswer, await FingerprintAsync(client, slug));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal(
+            "The answer is not about the lines that were sent.",
             (await ReadAsync(response)).GetProperty("title").GetString());
     }
 
@@ -559,6 +575,16 @@ public sealed class TailoringEndpointsTests : IAsyncLifetime
 
     private static async Task<string> FingerprintAsync(HttpClient client, string slug) =>
         (await GetJsonAsync(client, PromptRoute(slug))).GetProperty("fingerprint").GetString()!;
+
+    /// <summary>What a person takes from the screen: an assistant's answer to the prompt, and the fingerprint.</summary>
+    private static async Task<(string Answer, string Fingerprint)> CopyAsync(HttpClient client, string slug)
+    {
+        var prompt = await GetJsonAsync(client, PromptRoute(slug));
+
+        return (
+            PastedAnswers.For(prompt.GetProperty("prompt").GetString()!),
+            prompt.GetProperty("fingerprint").GetString()!);
+    }
 
     private static async Task<HttpResponseMessage> PasteAsync(HttpClient client, string slug, string answer, string fingerprint)
     {

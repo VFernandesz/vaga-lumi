@@ -127,6 +127,11 @@ internal static class TailoringEndpoints
                     detail: "Paste the assistant's whole answer; it should hold a JSON object with a \"bullets\" list.",
                     statusCode: StatusCodes.Status422UnprocessableEntity),
 
+                TailoringRequestOutcome.AnswerMismatch => Results.Problem(
+                    title: "The answer is not about the lines that were sent.",
+                    detail: "Paste the whole answer from the chat the prompt was pasted into; it should name every line of that prompt, once.",
+                    statusCode: StatusCodes.Status422UnprocessableEntity),
+
                 _ => throw new InvalidOperationException($"Unknown outcome {request.Outcome}."),
             };
         })

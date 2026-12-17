@@ -463,6 +463,18 @@ describe("manual mode", () => {
     });
   });
 
+  it("tells an answer about other lines from an unreadable one", async () => {
+    const lines = fetchWith({ title: "The answer is not about the lines that were sent." }, { status: 422 });
+
+    expect(await requestManual("x", "a", "0123456789abcdef", lines as unknown as typeof fetch)).toMatchObject({
+      reason: "answerMismatch",
+    });
+    expect(requestMessage({ kind: "failed", reason: "answerMismatch", retryAfterSeconds: null })).toBe(
+      "A resposta não traz exatamente as linhas do texto copiado. Cole a resposta inteira, da conversa em que você colou este texto.",
+    );
+    expect(answerAfterRefusal("answerMismatch", "resposta")).toBe("resposta");
+  });
+
   it("words the two new refusals", () => {
     expect(requestMessage({ kind: "failed", reason: "selectionChanged", retryAfterSeconds: null })).toBe(
       "A vaga ou o currículo mudou depois que você copiou o texto. Copie o texto novo e peça ao assistente outra vez.",

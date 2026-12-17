@@ -230,6 +230,24 @@ public sealed class TailoringDispatcherTests
         Assert.Empty(world.Renderer.Drawn);
     }
 
+    /// <summary>
+    /// An answer about other lines — plain ids, or ids tagged for other text — is not used, even
+    /// when it names as many lines as were sent.
+    /// </summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("0000")]
+    public async Task Manual_FailsAsOutputInvalid_ForAnAnswerAboutOtherLines(string tagAs)
+    {
+        var world = new World();
+        var row = await world.PendingManual(GoodAnswer, jobSkills: [CSharp], tagAs: tagAs);
+
+        await world.Dispatcher().GenerateAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(TailoringFailure.ModelOutputInvalid, row.Failure);
+        Assert.Empty(world.Renderer.Drawn);
+    }
+
     [Fact]
     public async Task Manual_KeepsTheOriginal_OfALineThatFailsTheCheck()
     {
@@ -468,15 +486,22 @@ public sealed class TailoringDispatcherTests
         public async Task<TailoredResume> PendingManual(
             string answer,
             IReadOnlyList<SkillKey> jobSkills,
-            IReadOnlyList<SkillKey>? pastedFor = null)
+            IReadOnlyList<SkillKey>? pastedFor = null,
+            string? tagAs = null)
         {
             // The fingerprint the screen would have been given for the skills the job had when the
             // prompt was copied, which is what the API checked before creating the row.
             var version = await Resumes.GetAsync(1, CancellationToken.None);
             var selected = ResumeTailor.ByRules(version!.Document, pastedFor ?? jobSkills).Document;
-            var prompt = ManualPrompt.For("Desenvolvedora Backend", pastedFor ?? jobSkills, null, BulletIds.Enumerate(selected));
+            var tag = BulletIds.TagFor(selected);
+            var prompt = ManualPrompt.For("Desenvolvedora Backend", pastedFor ?? jobSkills, null, BulletIds.Enumerate(selected, tag));
 
-            var row = TailoredResume.RequestManual(User, Job, 1, answer, prompt.Fingerprint, Now);
+            // The answers below are written with plain ids; an assistant answers with the ids the
+            // prompt showed, so they are tagged the way it would — or, for a test, some other way.
+            var suffix = (tagAs ?? tag) is { Length: > 0 } used ? "-" + used : string.Empty;
+            var tagged = System.Text.RegularExpressions.Regex.Replace(answer, "\"id\":\"(b\\d+)\"", "\"id\":\"$1" + suffix + "\"");
+
+            var row = TailoredResume.RequestManual(User, Job, 1, tagged, prompt.Fingerprint, Now);
             Backlog.Rows.Add(new PendingTailoring(row, jobSkills, "Desenvolvedora Backend", null));
 
             return row;

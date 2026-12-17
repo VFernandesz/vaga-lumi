@@ -469,14 +469,14 @@ public sealed class TailoredResumeStoreTests : IAsyncLifetime
         var slug = await SeedJobAsync(["postgres"]);
         var prompt = (await PromptAsync(user, slug)).Prompt!;
 
-        var request = await RequestManualAsync(user, slug, "```json\n" + Answer + "\n```", prompt.Fingerprint);
+        var request = await RequestManualAsync(user, slug, "```json\n" + AnswerFor(prompt) + "\n```", prompt.Fingerprint);
 
         Assert.Equal(TailoringRequestOutcome.Queued, request.Outcome);
         Assert.Equal(TailoringMethod.Manual, request.Resume!.Method);
         Assert.Equal(2, request.Resume.BaseVersion);
 
         var stored = await GetAsync(user, request.Resume.Id);
-        Assert.Equal("```json\n" + Answer + "\n```", stored!.ManualAnswer);
+        Assert.Equal("```json\n" + AnswerFor(prompt) + "\n```", stored!.ManualAnswer);
         Assert.Equal(prompt.Fingerprint, stored.ManualFingerprint);
     }
 
@@ -490,7 +490,7 @@ public sealed class TailoredResumeStoreTests : IAsyncLifetime
 
         await ResyncJobAsync(slug, ["postgres", "react"]);
 
-        var request = await RequestManualAsync(user, slug, Answer, prompt.Fingerprint);
+        var request = await RequestManualAsync(user, slug, AnswerFor(prompt), prompt.Fingerprint);
 
         Assert.Equal(TailoringRequestOutcome.SelectionChanged, request.Outcome);
         Assert.Empty((await ListAsync(user, slug))!);
@@ -506,7 +506,7 @@ public sealed class TailoredResumeStoreTests : IAsyncLifetime
 
         await SaveResumeAsync(user, "Ana Souza Lima", bullet: "Migrei o monólito inteiro");
 
-        var request = await RequestManualAsync(user, slug, Answer, prompt.Fingerprint);
+        var request = await RequestManualAsync(user, slug, AnswerFor(prompt), prompt.Fingerprint);
 
         Assert.Equal(TailoringRequestOutcome.SelectionChanged, request.Outcome);
         Assert.Empty((await ListAsync(user, slug))!);
@@ -527,6 +527,35 @@ public sealed class TailoredResumeStoreTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task RequestManual_RefusesAsAnswerMismatch_WhenALineIsMissing()
+    {
+        var user = await SeedUserAsync();
+        await SaveResumeAsync(user);
+        var slug = await SeedJobAsync(["postgres"]);
+        var prompt = (await PromptAsync(user, slug)).Prompt!;
+
+        var request = await RequestManualAsync(user, slug, """{"bullets":[]}""", prompt.Fingerprint);
+
+        Assert.Equal(TailoringRequestOutcome.AnswerMismatch, request.Outcome);
+        Assert.Empty((await ListAsync(user, slug))!);
+    }
+
+    /// <summary>An answer with plain ids is one copied from a chat about other lines.</summary>
+    [Fact]
+    public async Task RequestManual_RefusesAsAnswerMismatch_ForAnAnswerAboutOtherLines()
+    {
+        var user = await SeedUserAsync();
+        await SaveResumeAsync(user);
+        var slug = await SeedJobAsync(["postgres"]);
+        var prompt = (await PromptAsync(user, slug)).Prompt!;
+
+        var request = await RequestManualAsync(user, slug, Answer, prompt.Fingerprint);
+
+        Assert.Equal(TailoringRequestOutcome.AnswerMismatch, request.Outcome);
+        Assert.Empty((await ListAsync(user, slug))!);
+    }
+
+    [Fact]
     public async Task RequestManual_Counts_TowardTheDailyLimit()
     {
         var user = await SeedUserAsync();
@@ -534,7 +563,7 @@ public sealed class TailoredResumeStoreTests : IAsyncLifetime
         var policy = new TailoringPolicy { DailyLimit = 1 };
         var slug = await SeedJobAsync(["postgres"]);
 
-        var first = await RequestManualAsync(user, slug, Answer, (await PromptAsync(user, slug)).Prompt!.Fingerprint, policy);
+        var first = await PasteForPromptAsync(user, slug, policy);
         var second = await RequestAsync(user, await SeedJobAsync(), policy);
 
         Assert.Equal(TailoringRequestOutcome.Queued, first.Outcome);
@@ -549,13 +578,12 @@ public sealed class TailoredResumeStoreTests : IAsyncLifetime
         var slug = await SeedJobAsync(["postgres"]);
         await SeedSpentModelRowAsync(user, await SeedJobAsync(), _clock.GetUtcNow().AddHours(-1), 20_000);
 
-        var disabled = await RequestManualAsync(user, slug, Answer, (await PromptAsync(user, slug)).Prompt!.Fingerprint);
+        var disabled = await PasteForPromptAsync(user, slug);
 
         Assert.Equal(TailoringRequestOutcome.Queued, disabled.Outcome);
 
         var other = await SeedJobAsync(["postgres"]);
-        var spent = await RequestManualAsync(
-            user, other, Answer, (await PromptAsync(user, other)).Prompt!.Fingerprint, llm: Budget);
+        var spent = await PasteForPromptAsync(user, other, llm: Budget);
 
         Assert.Equal(TailoringRequestOutcome.Queued, spent.Outcome);
     }
@@ -579,10 +607,10 @@ public sealed class TailoredResumeStoreTests : IAsyncLifetime
         Assert.DoesNotContain("Bob", hers.Text, StringComparison.Ordinal);
         Assert.DoesNotContain("Alice", his.Text, StringComparison.Ordinal);
 
-        var crossed = await RequestManualAsync(bob, slug, Answer, hers.Fingerprint);
+        var crossed = await RequestManualAsync(bob, slug, AnswerFor(hers), hers.Fingerprint);
         Assert.Equal(TailoringRequestOutcome.SelectionChanged, crossed.Outcome);
 
-        var mine = await RequestManualAsync(alice, slug, Answer, hers.Fingerprint);
+        var mine = await RequestManualAsync(alice, slug, AnswerFor(hers), hers.Fingerprint);
         Assert.Null(await GetAsync(bob, mine.Resume!.Id));
     }
 
@@ -626,6 +654,20 @@ public sealed class TailoredResumeStoreTests : IAsyncLifetime
     }
 
     private const string Answer = """{"bullets":[{"id":"b1","text":"Migrei o monólito para PostgreSQL"}]}""";
+
+    private static string AnswerFor(ManualPrompt prompt) => PastedAnswers.For(prompt.Text);
+
+    /// <summary>Copies the prompt and pastes the answer an assistant would give to it.</summary>
+    private async Task<TailoringRequest> PasteForPromptAsync(
+        Guid user,
+        string slug,
+        TailoringPolicy? policy = null,
+        LlmPolicy? llm = null)
+    {
+        var prompt = (await PromptAsync(user, slug)).Prompt!;
+
+        return await RequestManualAsync(user, slug, AnswerFor(prompt), prompt.Fingerprint, policy, llm);
+    }
 
     private async Task<ManualPromptLookup> PromptAsync(Guid user, string slug)
     {

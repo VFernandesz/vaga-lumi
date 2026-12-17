@@ -187,10 +187,7 @@ public sealed class TailoringRunnerTests : IAsyncLifetime, IDisposable
     {
         var user = await SeedUserWithResumeAsync();
         var slug = await SeedJobAsync(["postgres"]);
-        var id = await QueueManualRowAsync(
-            user,
-            slug,
-            "Aqui está:\n```json\n{\"bullets\":[{\"id\":\"b1\",\"text\":\"Migrei o monólito para PostgreSQL\"}]}\n```");
+        var id = await QueueManualRowAsync(user, slug, answer => "Aqui está:\n```json\n" + answer + "\n```");
 
         using var provider = Build();
 
@@ -304,7 +301,8 @@ public sealed class TailoringRunnerTests : IAsyncLifetime, IDisposable
         return row.Id;
     }
 
-    private async Task<Guid> QueueManualRowAsync(Guid user, string slug, string answer)
+    /// <summary>Queues a manual row with the assistant's answer to the prompt, in the envelope given.</summary>
+    private async Task<Guid> QueueManualRowAsync(Guid user, string slug, Func<string, string> envelope)
     {
         using var context = Context(user);
         var job = await context.Jobs.SingleAsync(found => found.Slug == slug, TestContext.Current.CancellationToken);
@@ -312,8 +310,18 @@ public sealed class TailoringRunnerTests : IAsyncLifetime, IDisposable
 
         // The fingerprint the screen would hold for this job and résumé (no advert, so no conversion).
         var selected = ResumeTailor.ByRules(version.Document, job.SkillKeys).Document;
-        var prompt = ManualPrompt.For(job.Title, job.SkillKeys, null, BulletIds.Enumerate(selected));
-        var row = TailoredResume.RequestManual(user, job.Id, ResumeVersion.FirstVersion, answer, prompt.Fingerprint, Now);
+        var prompt = ManualPrompt.For(
+            job.Title,
+            job.SkillKeys,
+            null,
+            BulletIds.Enumerate(selected, BulletIds.TagFor(selected)));
+        var row = TailoredResume.RequestManual(
+            user,
+            job.Id,
+            ResumeVersion.FirstVersion,
+            envelope(PastedAnswers.For(prompt.Text)),
+            prompt.Fingerprint,
+            Now);
 
         context.TailoredResumes.Add(row);
         await context.SaveChangesAsync(TestContext.Current.CancellationToken);
