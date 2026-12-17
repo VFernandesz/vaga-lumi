@@ -1,4 +1,6 @@
+using System.Buffers.Binary;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Vaga.Lumi.Application.Abstractions;
 using Vaga.Lumi.Application.Tailoring;
 using Vaga.Lumi.Domain.Skills;
@@ -65,6 +67,8 @@ internal sealed class TailoredResumeStore : ITailoredResumeStore
             return TailoringRequest.JobNotFound;
         }
 
+        await using var transaction = await SerialiseAsync(cancellationToken).ConfigureAwait(false);
+
         var now = _time.GetUtcNow();
         var since = now - TailoringPolicy.Window;
 
@@ -107,6 +111,7 @@ internal sealed class TailoredResumeStore : ITailoredResumeStore
         _context.TailoredResumes.Add(requested);
 
         await _context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
 
         return TailoringRequest.Queued(requested);
     }
@@ -183,6 +188,8 @@ internal sealed class TailoredResumeStore : ITailoredResumeStore
             return TailoringRequest.JobNotFound;
         }
 
+        await using var transaction = await SerialiseAsync(cancellationToken).ConfigureAwait(false);
+
         var now = _time.GetUtcNow();
 
         if (await GuardAsync(job.Id, now, cancellationToken).ConfigureAwait(false) is { } refused)
@@ -223,8 +230,59 @@ internal sealed class TailoredResumeStore : ITailoredResumeStore
         _context.TailoredResumes.Add(requested);
 
         await _context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
 
         return TailoringRequest.Queued(requested);
+    }
+
+    /// <summary>
+    /// Opens a transaction holding this person's request lock, so their requests are weighed one
+    /// after another: each reads the limits, the budget and the pending rows only after the one
+    /// before it has written its row or given up. Other people's requests do not wait.
+    /// </summary>
+    /// <remarks>
+    /// A transaction-level advisory lock: released by the commit or by the rollback that disposing
+    /// an uncommitted transaction makes, so no path can leave it held. The two-key form, whose keys
+    /// never meet the single-key ones the background locks use. The person's id is folded into
+    /// the second key; two people who share a fold only wait on each other, which costs a moment
+    /// and nothing else.
+    /// </remarks>
+    private async Task<IDbContextTransaction> SerialiseAsync(CancellationToken cancellationToken)
+    {
+        var key = LockKeyOf(Owner());
+        var transaction = await _context.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+
+        try
+        {
+            await _context.Database
+                .ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({RequestLockClass}, {key})", cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch
+        {
+            await transaction.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+
+        return transaction;
+    }
+
+    /// <summary>The first key of the request lock: "VLTR", for Vaga.Lumi tailoring requests.</summary>
+    private const int RequestLockClass = 0x564C_5452;
+
+    /// <summary>
+    /// Every part of the id, folded into one number: ids whose first bytes are a timestamp would
+    /// otherwise share a key with everyone who signed up in the same minute.
+    /// </summary>
+    private static int LockKeyOf(Guid user)
+    {
+        Span<byte> bytes = stackalloc byte[16];
+        user.TryWriteBytes(bytes);
+
+        return BinaryPrimitives.ReadInt32LittleEndian(bytes)
+            ^ BinaryPrimitives.ReadInt32LittleEndian(bytes[4..])
+            ^ BinaryPrimitives.ReadInt32LittleEndian(bytes[8..])
+            ^ BinaryPrimitives.ReadInt32LittleEndian(bytes[12..]);
     }
 
     /// <summary>
