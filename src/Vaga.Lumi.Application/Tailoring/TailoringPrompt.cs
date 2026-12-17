@@ -95,11 +95,11 @@ public static class TailoringPrompt
         var trimmed = text.Trim();
         var cut = trimmed.Length > AdvertMaxLength ? trimmed[..AdvertMaxLength] : trimmed;
 
-        // Defused rather than removed, so the advert still reads the same to the model; what it
-        // loses is the one spelling that the instructions treat as the end of the data.
-        return cut
-            .Replace(Close, "</job-advert>", StringComparison.OrdinalIgnoreCase)
-            .Replace(Open, "<job-advert>", StringComparison.OrdinalIgnoreCase);
+        // Every angle bracket becomes a lookalike, so no spelling of a tag survives — not only the
+        // exact one the code writes. The advert reads the same to the model; what it loses is any
+        // way to close the data or open a section of its own. It arrives as plain text, so it
+        // seldom had a bracket to lose.
+        return cut.Replace('<', '\u2039').Replace('>', '\u203A');
     }
 
     private sealed record LineDto(
