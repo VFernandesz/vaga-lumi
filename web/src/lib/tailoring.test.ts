@@ -475,6 +475,18 @@ describe("manual mode", () => {
     expect(answerAfterRefusal("answerMismatch", "resposta")).toBe("resposta");
   });
 
+  it("tells a paste made while a generation is running, and keeps the answer", async () => {
+    const running = fetchWith({ title: "A generation for this job is still running." }, { status: 409 });
+
+    expect(await requestManual("x", "a", "0123456789abcdef", running as unknown as typeof fetch)).toMatchObject({
+      reason: "stillGenerating",
+    });
+    expect(requestMessage({ kind: "failed", reason: "stillGenerating", retryAfterSeconds: null })).toBe(
+      "Ainda há uma geração em andamento para esta vaga. Espere ela terminar e envie a resposta de novo.",
+    );
+    expect(answerAfterRefusal("stillGenerating", "resposta")).toBe("resposta");
+  });
+
   it("words the two new refusals", () => {
     expect(requestMessage({ kind: "failed", reason: "selectionChanged", retryAfterSeconds: null })).toBe(
       "A vaga ou o currículo mudou depois que você copiou o texto. Copie o texto novo e peça ao assistente outra vez.",

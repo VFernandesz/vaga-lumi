@@ -179,7 +179,10 @@ internal sealed class TailoredResumeStore : ITailoredResumeStore
 
         if (await GuardAsync(job.Id, now, cancellationToken).ConfigureAwait(false) is { } refused)
         {
-            return refused;
+            // The pending row does not hold this answer, so handing it back would drop the paste.
+            return refused.Outcome == TailoringRequestOutcome.AlreadyQueued
+                ? TailoringRequest.StillGenerating
+                : refused;
         }
 
         // Rebuilt rather than stored: the same inputs give the same text, so a fingerprint that
