@@ -147,12 +147,15 @@
     - OllamaSharp: the Ollama client Microsoft points to; implements IChatClient, for a local model
       with no key and no data leaving the machine.
     - Anthropic: the official Anthropic SDK (Apache-2.0), which exposes an IChatClient.
+    - Google.GenAI: Google's official Gen AI SDK (Apache-2.0), which exposes an IChatClient. It
+      brings Google.Apis.Auth along, used only for Vertex AI, which this project never turns on.
   -->
   <ItemGroup Label="LLM">
     <PackageVersion Include="Microsoft.Extensions.AI" Version="11.1.0" />
     <PackageVersion Include="Microsoft.Extensions.AI.OpenAI" Version="11.1.0" />
     <PackageVersion Include="OllamaSharp" Version="5.5.3" />
     <PackageVersion Include="Anthropic" Version="13.21.0" />
+    <PackageVersion Include="Google.GenAI" Version="2.6.0" />
   </ItemGroup>
 
   <!-- xUnit v3 on Microsoft.Testing.Platform: no VSTest adapter, no coverlet collector. See dotnet.config. -->
