@@ -416,6 +416,7 @@
           "Serilog.Formatting.Compact": "[3.1.0, )",
           "Serilog.Settings.Configuration": "[11.0.1, )",
           "Serilog.Sinks.Console": "[6.1.2, )",
+          "System.Threading.RateLimiting": "[11.0.1, )",
           "Vaga.Lumi.Application": "[1.0.0, )",
           "Vaga.Lumi.Domain": "[1.0.0, )"
         }
@@ -562,6 +563,12 @@
           "System.IO.Pipelines": "11.0.1",
           "System.Text.Encodings.Web": "11.0.1"
         }
+      },
+      "System.Threading.RateLimiting": {
+        "type": "CentralTransitive",
+        "requested": "[11.0.1, )",
+        "resolved": "11.0.1",
+        "contentHash": "LXEmKYNAGNlkkkqNgsJlEJ9L/oWkRk9eV8vGE+8qXjeM9cQWxqXPchIz1ArPDX/ajskYFOuUhsQy32HIDMAOHQ=="
       }
     }
   }
