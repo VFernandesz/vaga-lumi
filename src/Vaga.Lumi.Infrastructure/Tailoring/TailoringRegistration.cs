@@ -63,7 +63,7 @@ public static class TailoringRegistration
             .Validate(
                 options => options.IsValid(),
                 $"'{LlmConnectionOptions.SectionName}' is incomplete: a provider other than None needs a "
-                + "model, OpenAI and Anthropic need an API key, Ollama needs an absolute endpoint, and the "
+                + "model, OpenAI, Anthropic and Gemini need an API key, Ollama needs an absolute endpoint, and the "
                 + "timeout must be between one second and ten minutes.")
             .ValidateOnStart();
 

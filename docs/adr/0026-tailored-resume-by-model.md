@@ -132,7 +132,7 @@ as `ModelUnavailable` rather than leaving them pending for ever.
 
 ### Providers by configuration
 
-`Llm:Provider` is `None` (the default), `Ollama`, `OpenAI` or `Anthropic`, each through
+`Llm:Provider` is `None` (the default), `Ollama`, `OpenAI`, `Anthropic` or `Gemini`, each through
 `Microsoft.Extensions.AI`'s `IChatClient`. `Llm:Model` is required when a provider is set, and
 there is no built-in default model. The key is configuration only (`.env` or `dotnet
 user-secrets`), never in the database or in a prompt. `LlmConnectionOptions.ToString` leaves it
@@ -149,7 +149,22 @@ The packages, each the provider's or Microsoft's own: `Microsoft.Extensions.AI`,
 `Microsoft.Extensions.AI.OpenAI`, `OllamaSharp` (the client Microsoft points to for Ollama) and
 `Anthropic` (the official SDK). The Anthropic SDK (13.x) documents `ApiKey` as sent in
 `Authorization: Bearer`, not `x-api-key`; the tests pin that header and the structured-output
-schema in the request body. No test calls a real provider, so a provider-side change to either is
+schema in the request body.
+
+`Gemini` came after, through `Google.GenAI`, Google's official SDK. It reads switches from the
+environment: `GOOGLE_GENAI_USE_ENTERPRISE` or `GOOGLE_GENAI_USE_VERTEXAI` would send the call to
+Vertex AI, a different service under different terms, and `GOOGLE_GENAI_API_VERSION` would pick
+the API version. The factory passes all three explicitly, so the configuration in `Llm` is the
+only thing that decides, and a test sets those variables to prove it. The SDK also makes up to five
+attempts by default; the factory asks for one, like every other adapter. The key travels in
+`x-goog-api-key`, never in the URL, which a test pins as well. Vertex AI itself is out of scope: it
+needs a service account and a project, not a key. With `Llm:Endpoint` unset, the SDK may still
+honour `GOOGLE_GEMINI_BASE_URL` from the host's environment; like the key, that environment belongs
+to the operator.
+
+Gemini's free tier differs from every other provider here. Under its terms, prompts and answers
+sent without billing may be used to improve Google's products and read by human reviewers. The
+prompt carries résumé lines, so both READMEs say to use the free tier with test data only. No test calls a real provider, so a provider-side change to either is
 caught by the first real call, not by CI.
 
 ### What is never logged
@@ -175,5 +190,7 @@ The person pastes it into the assistant they already use and pastes the answer b
 runs the same check and prints the PDF. No key and no server spend. It is what makes the feature
 usable with a chat subscription and no API access.
 
-Also later: a `Gemini` adapter, an optional Ollama Compose profile (its image runs as root and
+Done since: the manual mode (ADR 0027) and the `Gemini` adapter.
+
+Also later: an optional Ollama Compose profile (its image runs as root and
 needs its own look under rule 12), and approach C's review screen.
