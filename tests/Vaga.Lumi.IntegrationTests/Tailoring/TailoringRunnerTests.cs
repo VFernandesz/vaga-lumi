@@ -209,6 +209,50 @@ public sealed class TailoringRunnerTests : IAsyncLifetime, IDisposable
         Assert.True(File.Exists(Path.Join(_root.FullName, row.FileKey!)));
     }
 
+    /// <summary>
+    /// The API and the worker each rebuild the prompt, the advert converted from Markdown by both:
+    /// an answer the API took for a Markdown advert is one the worker prints, not one it refuses as
+    /// a changed selection.
+    /// </summary>
+    [Fact]
+    public async Task A_ManualRow_ForAMarkdownAdvert_IsTakenByTheApi_AndPrintedByTheWorker()
+    {
+        var user = await SeedUserWithResumeAsync();
+        var slug = await SeedJobAsync(
+            ["postgres"],
+            advert: "## Sobre\n\n**Vaga** para _APIs_ de pedidos:\n\n- [PostgreSQL](https://example.com)\n- `C#`");
+        var cancellation = TestContext.Current.CancellationToken;
+
+        using (var context = Context(user))
+        {
+            var store = new TailoredResumeStore(
+                context,
+                new TestCurrentUser { Id = user },
+                new TailoringPolicy(),
+                new LlmPolicy(),
+                TimeProvider.System);
+
+            var prompt = (await store.GetManualPromptAsync(slug, cancellation)).Prompt!;
+
+            Assert.DoesNotContain("**", prompt.Text, StringComparison.Ordinal);
+
+            var request = await store.RequestManualAsync(slug, PastedAnswers.For(prompt.Text), prompt.Fingerprint, cancellation);
+
+            Assert.Equal(TailoringRequestOutcome.Queued, request.Outcome);
+        }
+
+        using var provider = Build();
+
+        await provider.GetRequiredService<TailoringRunner>().RunPassAsync(cancellation);
+
+        using var after = Context(user);
+        var row = await after.TailoredResumes.SingleAsync(cancellation);
+
+        Assert.Equal(TailoringStatus.Ready, row.Status);
+        Assert.Equal(TailoringMethod.Manual, row.Method);
+        Assert.Equal([PastedAnswers.FirstLine], row.Document!.Experience[0].Bullets.Select(bullet => bullet.Text));
+    }
+
     /// <summary>A host with no provider starts, and a model row left in the queue ends rather than waits.</summary>
     [Fact]
     public async Task With_NoProvider_TheWorkerStarts_AndAModelRow_Fails()
