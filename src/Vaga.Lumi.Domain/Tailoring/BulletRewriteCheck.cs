@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Text.RegularExpressions;
 using Vaga.Lumi.Domain.Resumes;
 using Vaga.Lumi.Domain.Skills;
@@ -30,10 +31,11 @@ public sealed record RewriteCheckResult(
 /// </para>
 /// <para>
 /// A reworded line may not say more than the original. It may not carry a number the original does
-/// not, nor name a technology that is neither in the original's text nor among its tags. A
-/// technology is any spelling of a skill the vocabulary knows, plus the job's own skills — which are
-/// exactly what a model is tempted to add. A technology outside both lists is not caught here; the
-/// prompt forbids it, and that is the only guard it has.
+/// not — in digits or in words — nor name a technology that is neither in the original's text nor
+/// among its tags. A technology is any spelling of a skill the vocabulary knows, plus the job's own
+/// skills — which are exactly what a model is tempted to add. A technology outside both lists is
+/// not caught here; the prompt forbids it, and that is the only guard it has. A number word outside
+/// the list below is not caught either.
 /// </para>
 /// </remarks>
 public static partial class BulletRewriteCheck
@@ -109,6 +111,13 @@ public static partial class BulletRewriteCheck
 
         var foldedCandidate = SkillVocabulary.FoldText(candidate);
         var foldedOriginal = SkillVocabulary.FoldText(original.Text);
+        var originalWords = Words().Matches(foldedOriginal).Select(match => match.Value).ToHashSet(StringComparer.Ordinal);
+
+        if (Words().Matches(foldedCandidate).Any(match =>
+                NumberWords.Contains(match.Value) && !originalWords.Contains(match.Value)))
+        {
+            return false;
+        }
         var tags = original.Skills.Select(skill => skill.Value).ToHashSet(StringComparer.Ordinal);
 
         foreach (var (key, spellings) in terms)
@@ -162,6 +171,31 @@ public static partial class BulletRewriteCheck
 
         return terms;
     }
+
+    /// <summary>
+    /// Quantities written out, in Portuguese and English, folded the way the text is. <c>um</c>,
+    /// <c>uma</c> and <c>one</c> are left out: they are articles far more often than claims, and
+    /// refusing them would turn down most rewordings for nothing.
+    /// </summary>
+    private static readonly FrozenSet<string> NumberWords = new[]
+    {
+        "dois", "duas", "tres", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez",
+        "onze", "doze", "treze", "catorze", "quatorze", "quinze", "dezesseis", "dezessete",
+        "dezoito", "dezenove", "vinte", "trinta", "quarenta", "cinquenta", "sessenta",
+        "setenta", "oitenta", "noventa", "cem", "cento", "centena", "centenas", "duzentos",
+        "trezentos", "quinhentos", "mil", "milhar", "milhares", "milhao", "milhoes",
+        "bilhao", "bilhoes", "dezena", "dezenas", "duzia", "duzias", "dobro", "dobrou",
+        "dobrando", "dobrar", "triplo", "triplicou", "triplicando", "metade",
+        "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven",
+        "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen",
+        "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty",
+        "ninety", "hundred", "hundreds", "thousand", "thousands", "million", "millions",
+        "billion", "billions", "dozen", "dozens", "twice", "double", "doubled", "doubling",
+        "triple", "tripled", "half", "percent",
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    [GeneratedRegex(@"\p{L}+", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
+    private static partial Regex Words();
 
     [GeneratedRegex(@"\d+(?:[.,]\d+)?", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
     private static partial Regex Numbers();
