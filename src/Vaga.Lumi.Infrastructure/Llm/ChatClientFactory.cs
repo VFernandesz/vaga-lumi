@@ -1,6 +1,8 @@
 using System.ClientModel;
 using System.ClientModel.Primitives;
 using Anthropic;
+using Google.GenAI;
+using Google.GenAI.Types;
 using Microsoft.Extensions.AI;
 using OllamaSharp;
 using OpenAI;
@@ -34,6 +36,7 @@ internal static class ChatClientFactory
             LlmProvider.Ollama => new OllamaApiClient(options.Endpoint!, options.Model!),
             LlmProvider.OpenAI => OpenAI(options),
             LlmProvider.Anthropic => Claude(options),
+            LlmProvider.Gemini => Gemini(options),
             _ => throw new InvalidOperationException($"Unknown provider {options.Provider}."),
         };
     }
@@ -75,6 +78,35 @@ internal static class ChatClientFactory
 
         // The adapter does not own the SDK client, so the returned client does: disposing it at host
         // shutdown releases the SDK's HTTP resources too.
+        try
+        {
+            return new OwningChatClient(client.AsIChatClient(options.Model!), client);
+        }
+        catch
+        {
+            client.Dispose();
+            throw;
+        }
+    }
+
+    private static OwningChatClient Gemini(LlmConnectionOptions options)
+    {
+        // Both flags are passed as false so that GOOGLE_GENAI_USE_ENTERPRISE or
+        // GOOGLE_GENAI_USE_VERTEXAI on the host cannot send the résumé to Vertex AI instead. One
+        // attempt, because the SDK otherwise makes up to five. The API version is pinned for the same
+        // reason as the flags: GOOGLE_GENAI_API_VERSION would otherwise choose it.
+        var client = new Client(
+            enterprise: false,
+            vertexAI: false,
+            apiKey: options.ApiKey!,
+            httpOptions: new HttpOptions
+            {
+                BaseUrl = options.Endpoint?.ToString().TrimEnd('/'),
+                ApiVersion = "v1beta",
+                Timeout = (int)options.Timeout.TotalMilliseconds,
+                RetryOptions = new HttpRetryOptions { Attempts = 1 },
+            });
+
         try
         {
             return new OwningChatClient(client.AsIChatClient(options.Model!), client);

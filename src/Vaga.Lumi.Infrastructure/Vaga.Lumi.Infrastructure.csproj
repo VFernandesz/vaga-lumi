@@ -11,6 +11,7 @@
     <PackageReference Include="Microsoft.Extensions.AI.OpenAI" />
     <PackageReference Include="OllamaSharp" />
     <PackageReference Include="Anthropic" />
+    <PackageReference Include="Google.GenAI" />
     <!--
       BackgroundService for the scheduled sync, and ValidateOnStart for its options. Already here
       transitively through Serilog.Extensions.Hosting; declared because this assembly names the

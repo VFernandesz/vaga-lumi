@@ -161,6 +161,87 @@ public sealed class ChatBulletRewriterTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Gemini_Answer_ReturnsTextAndUsage()
+    {
+        Stub(200, GeminiBody(Answer, usage: true));
+
+        var result = await RewriteAsync(LlmProvider.Gemini);
+
+        Assert.Equal(BulletRewriteStatus.Answered, result.Status);
+        Assert.Equal(Answer, result.Answer);
+        Assert.Equal(new ModelUsage(110, 25, Estimated: false), result.Usage);
+
+        var request = Assert.Single(_server.LogEntries).RequestMessage!;
+        Assert.EndsWith("/models/test-model:generateContent", request.Path, StringComparison.Ordinal);
+
+        // In a header, never in the URL, where proxies and access logs would keep it.
+        Assert.Equal(Key, Header(request.Headers!, "x-goog-api-key"));
+        Assert.DoesNotContain(Key, request.Url, StringComparison.Ordinal);
+
+        using var body = JsonDocument.Parse(request.Body!);
+        var config = body.RootElement.GetProperty("generationConfig");
+        Assert.Equal(6_000, config.GetProperty("maxOutputTokens").GetInt32());
+        Assert.Equal("application/json", config.GetProperty("responseMimeType").GetString());
+        Assert.Contains("bullets", config.GetRawText(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Gemini_NoUsage_Estimates()
+    {
+        Stub(200, GeminiBody(Answer, usage: false));
+
+        var result = await RewriteAsync(LlmProvider.Gemini);
+
+        Assert.Equal(BulletRewriteStatus.Answered, result.Status);
+        Assert.True(result.Usage.Estimated);
+    }
+
+    /// <summary>
+    /// The SDK reads switches from the environment. One left on the host must not send the résumé to
+    /// Vertex AI, a different service under different terms, instead of the configured API.
+    /// </summary>
+    [Fact]
+    public async Task Gemini_IgnoresTheVertexSwitches_OnTheHost()
+    {
+        Stub(200, GeminiBody(Answer, usage: true));
+        string[] names = ["GOOGLE_GENAI_USE_ENTERPRISE", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_GENAI_API_VERSION"];
+        var saved = names.ToDictionary(name => name, Environment.GetEnvironmentVariable);
+
+        try
+        {
+            foreach (var name in names)
+            {
+                Environment.SetEnvironmentVariable(name, name.EndsWith("VERSION", StringComparison.Ordinal) ? "v9" : "true");
+            }
+
+            var result = await RewriteAsync(LlmProvider.Gemini);
+
+            Assert.Equal(BulletRewriteStatus.Answered, result.Status);
+            var request = Assert.Single(_server.LogEntries).RequestMessage!;
+            Assert.Equal("/v1beta/models/test-model:generateContent", request.Path);
+        }
+        finally
+        {
+            foreach (var (name, value) in saved)
+            {
+                Environment.SetEnvironmentVariable(name, value);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Gemini_500_IsUnavailable_AndNotRetried()
+    {
+        // The SDK retries five times by default: five bills for one click.
+        Stub(500, """{"error":{"code":500,"message":"boom","status":"INTERNAL"}}""");
+
+        var result = await RewriteAsync(LlmProvider.Gemini);
+
+        Assert.Equal(BulletRewriteStatus.Unavailable, result.Status);
+        Assert.Single(_server.LogEntries);
+    }
+
+    [Fact]
     public async Task Logs_NeverCarry_ThePrompt_TheAnswer_OrTheKey()
     {
         Stub(200, OpenAIBody(Answer, usage: true));
@@ -187,6 +268,9 @@ public sealed class ChatBulletRewriterTests : IAsyncLifetime
     [InlineData(LlmProvider.OpenAI, "m", Key, null, true)]
     [InlineData(LlmProvider.Anthropic, "m", Key, null, true)]
     [InlineData(LlmProvider.Ollama, "m", null, "http://ollama:11434", true)]
+    [InlineData(LlmProvider.Gemini, "m", null, null, false)]
+    [InlineData(LlmProvider.Gemini, "m", Key, "relative/path", false)]
+    [InlineData(LlmProvider.Gemini, "m", Key, null, true)]
     [InlineData(LlmProvider.None, null, null, null, true)]
     public void Options_AreValid_OnlyWhenComplete(LlmProvider provider, string? model, string? key, string? endpoint, bool valid)
     {
@@ -334,6 +418,27 @@ public sealed class ChatBulletRewriterTests : IAsyncLifetime
         ["stop_reason"] = "end_turn",
         ["stop_sequence"] = null,
         ["usage"] = new Dictionary<string, object?> { ["input_tokens"] = 110, ["output_tokens"] = 25 },
+    });
+
+    private static string GeminiBody(string content, bool usage) => JsonSerializer.Serialize(new Dictionary<string, object?>
+    {
+        ["candidates"] = new[]
+        {
+            new Dictionary<string, object?>
+            {
+                ["content"] = new Dictionary<string, object?>
+                {
+                    ["role"] = "model",
+                    ["parts"] = new[] { new Dictionary<string, object?> { ["text"] = content } },
+                },
+                ["finishReason"] = "STOP",
+                ["index"] = 0,
+            },
+        },
+        ["usageMetadata"] = usage
+            ? new Dictionary<string, object?> { ["promptTokenCount"] = 110, ["candidatesTokenCount"] = 25, ["totalTokenCount"] = 135 }
+            : null,
+        ["modelVersion"] = "test-model",
     });
 
     private sealed class CapturingLogger : ILogger<ChatBulletRewriter>

@@ -16,6 +16,9 @@ public enum LlmProvider
 
     /// <summary>Anthropic's Claude API, through the official SDK.</summary>
     Anthropic = 3,
+
+    /// <summary>Google's Gemini API, through the official SDK; never Vertex AI.</summary>
+    Gemini = 4,
 }
 
 /// <summary>
@@ -38,12 +41,12 @@ public sealed class LlmConnectionOptions
     public string? Model { get; set; }
 
     /// <summary>
-    /// The server to call. Required for Ollama; optional for OpenAI (an OpenAI-compatible service)
-    /// and Anthropic (a proxy), which default to the vendor's own API.
+    /// The server to call. Required for Ollama; optional for OpenAI (an OpenAI-compatible service),
+    /// Anthropic and Gemini (a proxy), which default to the vendor's own API.
     /// </summary>
     public Uri? Endpoint { get; set; }
 
-    /// <summary>The provider's API key. Required for OpenAI and Anthropic.</summary>
+    /// <summary>The provider's API key. Required for OpenAI, Anthropic and Gemini.</summary>
     public string? ApiKey { get; set; }
 
     /// <summary>How long one call may take before the generation fails as unavailable.</summary>
@@ -54,7 +57,7 @@ public sealed class LlmConnectionOptions
     {
         LlmProvider.None => true,
         LlmProvider.Ollama => HasModel && Endpoint is { IsAbsoluteUri: true } && TimeoutInBounds,
-        LlmProvider.OpenAI or LlmProvider.Anthropic =>
+        LlmProvider.OpenAI or LlmProvider.Anthropic or LlmProvider.Gemini =>
             HasModel
             && !string.IsNullOrWhiteSpace(ApiKey)
             && (Endpoint is null || Endpoint.IsAbsoluteUri)
