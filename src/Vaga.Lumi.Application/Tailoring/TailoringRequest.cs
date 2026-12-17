@@ -41,6 +41,12 @@ public enum TailoringRequestOutcome
     /// missing, repeated or extra, or the answer came from a chat about other lines.
     /// </summary>
     AnswerMismatch = 10,
+
+    /// <summary>
+    /// A pasted answer arrived while a generation for the job was still pending. A click is
+    /// answered with that row; a paste is refused, since the row does not hold its answer.
+    /// </summary>
+    StillGenerating = 11,
 }
 
 /// <summary>
@@ -80,6 +86,9 @@ public sealed record TailoringRequest(
 
     public static TailoringRequest AnswerUnreadable { get; } =
         new(TailoringRequestOutcome.AnswerUnreadable, null, null);
+
+    public static TailoringRequest StillGenerating { get; } =
+        new(TailoringRequestOutcome.StillGenerating, null, null);
 
     public static TailoringRequest AnswerMismatch { get; } =
         new(TailoringRequestOutcome.AnswerMismatch, null, null);

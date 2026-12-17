@@ -555,6 +555,25 @@ public sealed class TailoredResumeStoreTests : IAsyncLifetime
         Assert.Empty((await ListAsync(user, slug))!);
     }
 
+    /// <summary>
+    /// Unlike a click, a paste carries work the pending row does not have: it is refused, not
+    /// answered with that row, so the screen keeps the answer to send again.
+    /// </summary>
+    [Fact]
+    public async Task RequestManual_WhileARowIsPending_IsRefused_AndQueuesNothing()
+    {
+        var user = await SeedUserAsync();
+        await SaveResumeAsync(user);
+        var slug = await SeedJobAsync(["postgres"]);
+        await RequestAsync(user, slug);
+
+        var request = await PasteForPromptAsync(user, slug);
+
+        Assert.Equal(TailoringRequestOutcome.StillGenerating, request.Outcome);
+        Assert.Null(request.Resume);
+        Assert.Single((await ListAsync(user, slug))!);
+    }
+
     [Fact]
     public async Task RequestManual_Counts_TowardTheDailyLimit()
     {

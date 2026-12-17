@@ -442,6 +442,23 @@ public sealed class TailoringEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Manual_Paste_WhilePending_Answers409_WithTheRunningTitle()
+    {
+        using var factory = Host(await SeedUserWithResumeAsync());
+        using var client = await SignedInClientAsync(factory);
+        var slug = await SeedJobAsync();
+        await QueueAsync(client, slug);
+        var (answer, fingerprint) = await CopyAsync(client, slug);
+
+        using var response = await PasteAsync(client, slug, answer, fingerprint);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal(
+            "A generation for this job is still running.",
+            (await ReadAsync(response)).GetProperty("title").GetString());
+    }
+
+    [Fact]
     public async Task Manual_Paste_WithoutAntiforgery_Answers400()
     {
         var user = await SeedUserWithResumeAsync();

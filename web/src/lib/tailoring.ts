@@ -56,12 +56,13 @@ export type RequestFailure =
   | "selectionChanged"
   | "unreadableAnswer"
   | "answerMismatch"
+  | "stillGenerating"
   | "missing"
   | "failed";
 
 /**
- * The API's titles for the two refusals that share a status with another one:
- * 409 is also "no résumé", 429 is also the daily limit. The titles are fixed
+ * The API's titles for the refusals that share a status with another one:
+ * 409 is also "no résumé", 422 has two causes, 429 is also the daily limit. The titles are fixed
  * strings the API's own tests pin, which makes them the cheapest way to tell
  * the cases apart.
  */
@@ -69,6 +70,7 @@ const NOT_CONFIGURED_TITLE = "No model is configured on this server.";
 const BUDGET_TITLE = "You have reached today's AI budget.";
 const SELECTION_CHANGED_TITLE = "The job or the résumé changed since the prompt was copied.";
 const UNREADABLE_ANSWER_TITLE = "The answer is not in the shape asked for.";
+const STILL_GENERATING_TITLE = "A generation for this job is still running.";
 const ANSWER_MISMATCH_TITLE = "The answer is not about the lines that were sent.";
 
 /** The prompt to paste into one's own assistant, with the fingerprint the answer goes back with. */
@@ -374,7 +376,9 @@ async function post(
         ? "notConfigured"
         : title === SELECTION_CHANGED_TITLE
           ? "selectionChanged"
-          : "noResume",
+          : title === STILL_GENERATING_TITLE
+            ? "stillGenerating"
+            : "noResume",
     );
   }
 
@@ -464,6 +468,8 @@ export function requestMessage(result: Extract<RequestResult, { kind: "failed" }
       return "A vaga ou o currículo mudou depois que você copiou o texto. Copie o texto novo e peça ao assistente outra vez.";
     case "unreadableAnswer":
       return "Não encontrei a resposta no formato pedido. Cole a resposta inteira do assistente.";
+    case "stillGenerating":
+      return "Ainda há uma geração em andamento para esta vaga. Espere ela terminar e envie a resposta de novo.";
     case "answerMismatch":
       return "A resposta não traz exatamente as linhas do texto copiado. Cole a resposta inteira, da conversa em que você colou este texto.";
     case "missing":
