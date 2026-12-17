@@ -92,6 +92,9 @@ flowchart LR
             Db[("db<br/>PostgreSQL 18")]
             Web["web<br/>Next.js · :3000"]
         end
+        subgraph llmnet ["llm network — internal, no route out"]
+            Ollama["ollama<br/>profile ollama · no ports"]
+        end
     end
 
     Browser -->|"127.0.0.1:3000"| Web
@@ -101,11 +104,12 @@ flowchart LR
     Worker --> Db
     Worker --> Rebase
     Worker -.->|"optional, by configuration"| Llm
+    Worker -.->|"profile ollama"| Ollama
 
     classDef svc fill:#eef2ff,stroke:#4338ca,stroke-width:1px,color:#1e1b4b
     classDef data fill:#fff7ed,stroke:#c2410c,stroke-width:1px,color:#431407
     classDef ext fill:#f1f5f9,stroke:#475569,stroke-width:1px,color:#0f172a
-    class Api,Worker,Web svc
+    class Api,Worker,Web,Ollama svc
     class Db data
     class Browser,Rebase,Llm ext
 ```
@@ -132,6 +136,16 @@ Both .NET services run from chiseled images — no shell, no package manager —
 (`uid 1654`), with a read-only root filesystem and every Linux capability dropped. `web` runs the
 Next.js standalone output as `node` (`uid 1000`) under the same restrictions; its only writable
 paths are `/tmp` and the `.next/cache` tmpfs that Next.js needs at runtime.
+
+`docker compose --profile ollama up` adds a local model. The server, `ollama`, runs as `uid 10001`
+with every capability dropped and a read-only root filesystem, publishes no port, and sits only on
+`llm`, an `internal` network: the worker reaches it, and it reaches nothing outside the host. Two
+one-shot services come before it. `ollama-volume` is the only root step: with `CAP_CHOWN` alone and
+no network, it hands the new models volume to `uid 10001`. `ollama-pull` downloads `LLM_MODEL` over
+a separate `egress` network, and skips the download when the model is already there, so later starts
+need no internet. `compose.gpu.yaml` reserves NVIDIA GPUs for the server; it is a separate file
+because the reservation fails on a machine without one. CI checks these properties on the resolved
+Compose model rather than by starting the profile, since the model weighs gigabytes.
 
 The browser never talks to the Rebase API or to an LLM provider, and it reaches one origin only —
 `web`. Requests under `/api/*` are forwarded to `api` inside the compose network, so there is no

@@ -2,6 +2,9 @@ name: vaga-lumi
 
 # Only web and api publish ports, and only on the loopback interface. The database is
 # reachable from the compose network and nowhere else.
+#
+# A local model is optional: `docker compose --profile ollama up` adds Ollama, and
+# `-f compose.yaml -f compose.gpu.yaml` gives it an NVIDIA GPU. See docs/adr/0026.
 
 services:
   db:
@@ -83,6 +86,10 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      # Waited for only when the ollama profile is on; ignored otherwise.
+      ollama:
+        condition: service_healthy
+        required: false
     environment:
       DOTNET_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
       ConnectionStrings__Default: Host=db;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
@@ -98,12 +105,19 @@ services:
       Llm__Model: ${LLM_MODEL:-}
       Llm__Endpoint: ${LLM_ENDPOINT:-}
       Llm__ApiKey: ${LLM_API_KEY:-}
+      # How long one call may take, as hh:mm:ss. A local model on the CPU may need more.
+      Llm__Timeout: ${LLM_TIMEOUT:-00:01:30}
       Llm__DailyTokenLimit: ${LLM_DAILY_TOKEN_LIMIT:-200000}
     volumes:
       # The API's key ring, mounted here as well. See the note on the api service.
       - dpkeys:/keys
       # The PDFs this host draws. The same volume as the api service's.
       - files:/files
+    networks:
+      - default
+      # Where the optional local model answers. Joined whether or not the profile is on: an
+      # unused internal network costs nothing.
+      - llm
     read_only: true
     tmpfs:
       - /tmp
@@ -140,7 +154,116 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  # --- The optional local model (profile `ollama`) ---------------------------------------------
+  #
+  # Three services, so that the one that reads the résumé has the least: no root, no capability,
+  # no port and no route to the internet. Only the download has internet, and it never sees a
+  # prompt.
+
+  # One-shot: hands the models volume to the unprivileged user. A new named volume belongs to
+  # root, and this is the only step that runs as root: one capability, no network, then it exits.
+  ollama-volume:
+    image: ollama/ollama:0.40.23
+    profiles: [ollama]
+    user: '0:0'
+    entrypoint: ['chown', '-R', '10001:10001', '/models']
+    volumes:
+      - ollama-models:/models
+    network_mode: none
+    read_only: true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+    security_opt:
+      - no-new-privileges:true
+
+  # One-shot: downloads LLM_MODEL into the volume, unless it is already there, so that later
+  # starts work offline. It runs a private server on the loopback only for the length of the pull.
+  ollama-pull:
+    image: ollama/ollama:0.40.23
+    profiles: [ollama]
+    depends_on:
+      ollama-volume:
+        condition: service_completed_successfully
+    user: '10001:10001'
+    environment:
+      HOME: /tmp
+      OLLAMA_HOST: 127.0.0.1:11434
+      OLLAMA_MODELS: /models
+      LLM_MODEL: ${LLM_MODEL:-}
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - |
+        if [ -z "$$LLM_MODEL" ]; then
+          echo "LLM_MODEL is empty: set it in .env to the model to download, for example llama3.1:8b." >&2
+          exit 1
+        fi
+        ollama serve >/dev/null 2>&1 &
+        until ollama list >/dev/null 2>&1; do sleep 1; done
+        if ollama show "$$LLM_MODEL" >/dev/null 2>&1; then
+          echo "$$LLM_MODEL is already downloaded."
+          status=0
+        else
+          ollama pull "$$LLM_MODEL"
+          status=$$?
+        fi
+        kill $$!
+        exit $$status
+    volumes:
+      - ollama-models:/models
+    networks:
+      - egress
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  # The model server. Reached by the worker at http://ollama:11434 (LLM_ENDPOINT).
+  ollama:
+    image: ollama/ollama:0.40.23
+    profiles: [ollama]
+    restart: unless-stopped
+    depends_on:
+      ollama-pull:
+        condition: service_completed_successfully
+    user: '10001:10001'
+    environment:
+      # Ollama keeps a key pair under its HOME; on tmpfs it is simply made again at each start.
+      HOME: /tmp
+      OLLAMA_MODELS: /models
+    volumes:
+      - ollama-models:/models
+    networks:
+      - llm
+    healthcheck:
+      test: ['CMD', 'ollama', 'list']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # No `ports`: only the worker talks to it, over the internal network.
+
+networks:
+  default:
+  # No route out: whatever joins only this network cannot reach the internet.
+  llm:
+    internal: true
+  # The download's way out, shared with nothing that holds data.
+  egress:
+
 volumes:
   pgdata:
   dpkeys:
   files:
+  ollama-models:

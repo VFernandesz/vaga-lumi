@@ -199,6 +199,7 @@ modo por regras continua funcionando.
 | `LLM_MODEL` | O modelo, por exemplo `llama3.1:8b`, `gpt-4o-mini`, `claude-opus-5-5` ou `gemini-2.5-flash`. Não há padrão |
 | `LLM_API_KEY` | A chave do provedor, para OpenAI, Anthropic e Gemini. Nunca vai para o repositório nem para o navegador |
 | `LLM_ENDPOINT` | O endereço do Ollama, ou de um serviço compatível com a API da OpenAI |
+| `LLM_TIMEOUT` | Quanto uma chamada pode levar, em `hh:mm:ss` (padrão `00:01:30`, máximo 10 minutos) |
 | `LLM_DAILY_TOKEN_LIMIT` | Teto de tokens por pessoa em 24 horas (padrão 200.000) |
 
 As chamadas são cobradas de quem é dono da chave, e o teto existe para proteger essa conta: de um
@@ -210,6 +211,30 @@ local, sem chave e sem o currículo sair da máquina.
 > o que é enviado sem faturamento ativo pode ser usado pelo Google para melhorar os produtos dele, e
 > revisores humanos podem ler prompts e respostas. O prompt leva linhas do seu currículo. Use a cota
 > gratuita só com dados de teste; com um currículo de verdade, use um projeto com faturamento.
+
+**Modelo local pelo Compose.** O profile `ollama` sobe o Ollama junto com o resto, sem custo e sem
+chave. No `.env`:
+
+```
+LLM_PROVIDER=Ollama
+LLM_MODEL=llama3.1:8b
+LLM_ENDPOINT=http://ollama:11434
+LLM_TIMEOUT=00:03:00
+```
+
+E então `docker compose --profile ollama up -d`. Com placa NVIDIA, some o arquivo da GPU:
+`docker compose -f compose.yaml -f compose.gpu.yaml --profile ollama up -d`.
+
+O tempo maior é por causa da carga do modelo. Numa RTX 3060 de 8 GB, o `llama3.1:8b` responde em
+2 a 3 s quando já está na GPU, mas carregar levou 40 s, e quase 2 minutos na primeira vez depois de
+ligar o computador. O Ollama descarrega o modelo após 5 minutos sem uso, e com o padrão de 90 s a
+primeira geração do dia falharia. Sem GPU também funciona, só que bem mais devagar: use um modelo
+menor ou um `LLM_TIMEOUT` maior (no máximo 10 minutos).
+
+Na primeira subida, um serviço de uso único baixa o modelo (cerca de 5 GB para o `llama3.1:8b`).
+Nas seguintes, ele vê que o modelo já está lá e não precisa de internet. O Ollama roda sem root,
+não publica porta e fica numa rede sem saída para a internet: quem lê o currículo não tem como
+mandá-lo para fora.
 
 `docker compose down` derruba. Fora dos containers: `dotnet build`, `dotnet test`,
 `dotnet run --project src/Vaga.Lumi.Api` e `cd web && npm ci && npm run dev`.
