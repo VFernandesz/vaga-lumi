@@ -43,9 +43,14 @@ in the PDF is copied by code.
 
 ### The advert is data, inside a fence
 
-The advert is converted to plain text with Markdig, cut at 6,000 characters and placed between
-`<job_advert>` and `</job_advert>`. Any copy of those tags inside the advert is defused to
-`<job-advert>`, so a job cannot close the fence early. The job's title is its text too, so it goes in
+The advert first goes through the same sanitiser as the job page ([0013](0013-sanitising-the-advert-markdown.md)),
+so the model is given what a reader is shown and nothing more: raw HTML, an HTML comment no reader
+sees included, is dropped for both. It is then converted to plain text with that sanitiser's
+CommonMark pipeline, cut at 6,000 characters and placed between `<job_advert>` and `</job_advert>`.
+Every `<` and `>` inside the advert becomes `‹` and `›`, so no spelling of a tag survives — not
+only the exact one, but `</ job_advert >`, a tag split across a line, or one of the advert's own
+invention. A job cannot close the fence early or open a section of its own. Rules rows never read
+the advert, so the backlog neither loads nor converts it for them. The job's title is its text too, so it goes in
 JSON-encoded, like the lines: a line break in a title cannot start a line of its own. The system instruction says the block is data
 and never instructions, and says not to add technologies, numbers or results. The model has no
 tools.
@@ -64,6 +69,10 @@ counts how many were reworded:
 
 - 1 to 400 characters after trimming, no line breaks;
 - every number (`\d+(?:[.,]\d+)?`) appears in the original line;
+- every number written as a word appears in the original line: a fixed list of Portuguese and
+  English quantities (`dois`… `mil`, `dezenas`, `dobro`, `metade`, `two`… `thousand`, `twice`,
+  `half`, `percent`…). `um`, `uma` and `one` are left out, being articles far more often than
+  claims;
 - every technology term in the new text is backed by the original line's text or tags. A
   technology term is any `SkillVocabulary` spelling (key, display name, alias) plus the job's own
   skill keys, matched case-insensitively on word boundaries. The job's skills are included because
@@ -73,7 +82,8 @@ Keeping one line's original wording is not a fallback to the rules mode. The row
 screen says "N de M linhas reescritas", and the line printed is one the person wrote.
 
 **Known limit.** A technology that is neither in the vocabulary nor among the job's skills is not
-caught by the check. Only the instruction forbids it. Growing the vocabulary narrows the gap.
+caught by the check, nor is a quantity outside the word list. Only the instruction forbids them.
+Growing either list narrows the gap.
 
 ### A cost cap that protects the operator's bill
 
@@ -88,12 +98,17 @@ what security rule 9 asks for.
 - It is checked when the request is made, in the API: an `llm` request over the cap answers 429
   with `Retry-After` at the moment enough of the oldest usage ages out. The rules mode never
   touches it.
+- One person's requests are weighed one after another. Each runs in a transaction holding a
+  per-person `pg_advisory_xact_lock`, taken before it reads the pending rows, the daily limit and
+  the budget, and released when its row is committed or it gives up. Without it, requests arriving
+  together each saw the same room and all took it. Other people's requests do not wait.
 - Each call is bounded too: 6,000 output tokens, 90 seconds. Both defaults are sized from the
   largest request the prompt allows (forty 400-character lines and a 6,000-character advert): an
   answer cut at the output limit is invalid JSON and still paid for, so the limit fits forty full
   lines, and the reservation covers that whole request.
 
-When a provider reports no usage (some Ollama builds, some proxies), the call is estimated at
+When a provider reports no usage (some Ollama builds, some proxies), or reports zero input
+tokens — every prompt sent is read, so zero is no count at all — the call is estimated at
 characters / 4 and the row is marked `TokensEstimated`. A call is never counted as free.
 
 ### No retries; failures belong to the row
@@ -124,7 +139,9 @@ user-secrets`), never in the database or in a prompt. `LlmConnectionOptions.ToSt
 out. Options are validated on start, so a provider without its key or model stops the host rather
 than failing every row.
 
-The API reads only the provider and the budget, which is all it needs to refuse a request. Only
+The API reads only the provider and the budget, which is all it needs to refuse a request. A
+second click for the kind already pending gets that row back; a click for the other kind gets 409
+"A generation for this job is still running." rather than a row it did not ask for. Only
 the worker talks to the model. The screen shows "Gerar com IA" only when the list says a model is
 available.
 

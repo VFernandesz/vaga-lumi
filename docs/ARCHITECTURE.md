@@ -833,9 +833,9 @@ and stores the PDF.
 | The rules | `ResumeTailor.ByRules` | which lines are kept and in what order; nothing is written |
 | The rewording | `BulletIds`, `TailoringPrompt`, `RewriteAnswer`, `BulletRewriteCheck`, `IBulletRewriter` / `ChatBulletRewriter` | `Llm` rows only: the kept lines by id, the fenced advert, the strict parse, the line-by-line check |
 | The manual mode | `ManualPrompt`, `RewriteAnswer.Extract`, `TailoredResumeStore.GetManualPromptAsync` / `RequestManualAsync` | `Manual` rows only: the same prompt as one block with a fingerprint, rebuilt and compared at paste time and again by the worker; ids tagged by the lines' text (`b1-3fa2`), so an answer about other lines is refused; the fence or sentence around the JSON forgiven, the JSON itself read as strictly as a model's, and its ids checked before the row is created |
-| The budget | `LlmPolicy`, `TailoredResumeStore` | tokens per person over 24 h, a reservation per pending row, checked before queueing |
+| The budget | `LlmPolicy`, `TailoredResumeStore` | tokens per person over 24 h, a reservation per pending row, checked before queueing under a per-person transaction lock |
 | A generation | `TailoredResume` | one row per request: `Pending`, then `Ready` or `Failed`, once |
-| The request | `ITailoredResumeStore` / `TailoredResumeStore`, `TailoringPolicy` | one pending per job, the daily limit, the base version fixed at request time |
+| The request | `ITailoredResumeStore` / `TailoredResumeStore`, `TailoringPolicy` | one pending per job (a click for another kind is refused), the daily limit, the base version fixed at request time; one person's requests weighed one after another (`pg_advisory_xact_lock`) |
 | The pass | `TailoringRunner`, `TailoringDispatcher`, `ITailoringBacklog`, `ITailoringTargets` | lock, ids only across users, then a scope per person |
 | The drawing | `IResumeRenderer` / `QuestPdfResumeRenderer` | one plain page, embedded font, throws on a missing glyph |
 | The file | `IFileStorage` / `LocalFileStorage` | the one key shape, the root check, the atomic write |
@@ -888,10 +888,12 @@ What makes this safe to expose:
 - **Two limits.** A burst limit per user on the route stops a stuck button. A daily limit counted in
   the database survives restarts and answers 429 with `Retry-After`.
 - **A model can only reword lines the person wrote.** It gets the kept bullets by id and nothing
-  else of the résumé. Its answer is parsed strictly, and a line that adds a number or a known
-  technology the original did not have keeps its original text. An `llm` request is refused before
+  else of the résumé. Its answer is parsed strictly, and a line that adds a number — in digits or in
+  words — or a known technology the original did not have keeps its original text. The advert it
+  reads is the sanitised one, with every angle bracket defused. An `llm` request is refused before
   it is queued when the person's tokens over 24 hours, with a reservation per pending row, would
-  pass the budget. See [adr/0026](adr/0026-tailored-resume-by-model.md).
+  pass the budget; one person's requests are weighed one at a time, so arriving together does not
+  slip past it. See [adr/0026](adr/0026-tailored-resume-by-model.md).
 - **A pasted answer gets the same check, and only answers its own prompt.** The manual mode hands
   out the prompt with a fingerprint of its text and creates nothing until the answer comes back.
   The API rebuilds the prompt and compares fingerprints before queueing, and the worker does it

@@ -122,8 +122,8 @@ dizendo isso em vez de imprimir um quadradinho.
 
 Com um modelo configurado, a página ganha um segundo botão, **Gerar com IA**. As regras escolhem
 as linhas do mesmo jeito; o modelo só reescreve o texto delas no vocabulário da vaga, e o código
-confere cada uma antes do PDF. Uma linha que traga um número ou uma tecnologia que o original não
-tinha volta ao texto que você escreveu, e a tela diz quantas foram reescritas. Ao modelo vão só
+confere cada uma antes do PDF. Uma linha que traga um número (em algarismos ou por extenso) ou uma
+tecnologia que o original não tinha volta ao texto que você escreveu, e a tela diz quantas foram reescritas. Ao modelo vão só
 essas linhas, as skills da vaga e o anúncio como texto delimitado — nunca o seu nome, contato,
 empresas, datas ou formação. O PDF nunca diz mais do que o currículo base.
 
@@ -267,8 +267,8 @@ modo que não existe alteração sem rastro nem rastro de alteração desfeita, 
 *append-only* por construção. Ela é pessoal como as outras: filtro por `UserId` e teste provando
 que ninguém lê nem escreve na trilha de outro.
 
-**Modelo de linguagem.** O anúncio é texto de um estranho e entra no prompt como dado, entre
-delimitadores que o próprio anúncio não consegue fechar. O modelo não tem ferramentas, e a resposta
+**Modelo de linguagem.** O anúncio é texto de um estranho e entra no prompt como dado, já sanitizado
+como na página da vaga, entre delimitadores que o próprio anúncio não consegue fechar. O modelo não tem ferramentas, e a resposta
 só vale se casar com um esquema JSON estrito. Mesmo assim o código não confia nela: cada linha é
 conferida contra o original, e números ou tecnologias novos são descartados. Sem retentativa
 automática, saída limitada por chamada e teto diário por pessoa; nem o prompt, nem o anúncio, nem a
