@@ -185,7 +185,7 @@ O código é público, então a segurança não pode depender de segredo no cód
 **Provedor do LLM: cada instância traz a própria chave**
 
 - Quem clona o projeto é o operador da própria instância: escolhe o provedor e coloca a chave no `.env` ou no `dotnet user-secrets`. O repositório não tem chave nenhuma e o projeto nunca usa a chave do autor.
-- Abstração `IChatClient` (Microsoft.Extensions.AI) com adaptadores por configuração: `Llm__Provider` = `Ollama`, `OpenAI`, `Anthropic` ou `None`. `Gemini` fica para depois; até lá, provedores compatíveis com a API da OpenAI entram pelo adaptador `OpenAI` com `Llm__Endpoint`.
+- Abstração `IChatClient` (Microsoft.Extensions.AI) com adaptadores por configuração: `Llm__Provider` = `Ollama`, `OpenAI`, `Anthropic`, `Gemini` ou `None`. Outros provedores compatíveis com a API da OpenAI entram pelo adaptador `OpenAI` com `Llm__Endpoint`.
 - `Ollama` roda um modelo local pelo Docker Compose: sem custo, sem chave e sem o currículo sair da máquina.
 - `None` usa o modo por regras (itens do currículo com tags, escolhidos pelas skills da vaga). O app funciona inteiro sem IA.
 - A chave é configuração do servidor, nunca enviada ao front nem pedida na tela. Se um dia houver versão hospedada para vários usuários, cada um cadastra a própria chave, cifrada como o token da Rebase.

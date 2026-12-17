@@ -195,9 +195,9 @@ modo por regras continua funcionando.
 
 | Variável | O que é |
 | --- | --- |
-| `LLM_PROVIDER` | `None` (padrão), `Ollama`, `OpenAI` ou `Anthropic` |
-| `LLM_MODEL` | O modelo, por exemplo `llama3.1:8b`, `gpt-4o-mini` ou `claude-opus-5-5`. Não há padrão |
-| `LLM_API_KEY` | A chave do provedor, para OpenAI e Anthropic. Nunca vai para o repositório nem para o navegador |
+| `LLM_PROVIDER` | `None` (padrão), `Ollama`, `OpenAI`, `Anthropic` ou `Gemini` |
+| `LLM_MODEL` | O modelo, por exemplo `llama3.1:8b`, `gpt-4o-mini`, `claude-opus-5-5` ou `gemini-2.5-flash`. Não há padrão |
+| `LLM_API_KEY` | A chave do provedor, para OpenAI, Anthropic e Gemini. Nunca vai para o repositório nem para o navegador |
 | `LLM_ENDPOINT` | O endereço do Ollama, ou de um serviço compatível com a API da OpenAI |
 | `LLM_DAILY_TOKEN_LIMIT` | Teto de tokens por pessoa em 24 horas (padrão 200.000) |
 
@@ -205,6 +205,11 @@ As chamadas são cobradas de quem é dono da chave, e o teto existe para protege
 bug que repita chamadas, de outras pessoas da instância e de uma sessão roubada. Acima dele, o
 pedido é recusado antes de entrar na fila, com a hora em que dá para pedir de novo. Ollama roda
 local, sem chave e sem o currículo sair da máquina.
+
+> **Gemini na cota gratuita:** pelos [termos da API do Gemini](https://ai.google.dev/gemini/terms),
+> o que é enviado sem faturamento ativo pode ser usado pelo Google para melhorar os produtos dele, e
+> revisores humanos podem ler prompts e respostas. O prompt leva linhas do seu currículo. Use a cota
+> gratuita só com dados de teste; com um currículo de verdade, use um projeto com faturamento.
 
 `docker compose down` derruba. Fora dos containers: `dotnet build`, `dotnet test`,
 `dotnet run --project src/Vaga.Lumi.Api` e `cd web && npm ci && npm run dev`.

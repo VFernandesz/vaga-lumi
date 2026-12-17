@@ -92,8 +92,8 @@ services:
       DataProtection__KeysDirectory: /keys
       # Where the tailored résumé PDFs are written, for the API to serve.
       FileStorage__Root: /files
-      # The model that rewords résumé lines: None (the default, no model), Ollama, OpenAI or
-      # Anthropic. The key comes from .env and is never logged; Ollama needs none.
+      # The model that rewords résumé lines: None (the default, no model), Ollama, OpenAI,
+      # Anthropic or Gemini. The key comes from .env and is never logged; Ollama needs none.
       Llm__Provider: ${LLM_PROVIDER:-None}
       Llm__Model: ${LLM_MODEL:-}
       Llm__Endpoint: ${LLM_ENDPOINT:-}

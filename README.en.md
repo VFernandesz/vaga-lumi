@@ -203,9 +203,9 @@ even show, and the rules mode keeps working.
 
 | Variable | What it is |
 | --- | --- |
-| `LLM_PROVIDER` | `None` (default), `Ollama`, `OpenAI` or `Anthropic` |
-| `LLM_MODEL` | The model, for example `llama3.1:8b`, `gpt-4o-mini` or `claude-opus-5-5`. There is no default |
-| `LLM_API_KEY` | The provider's key, for OpenAI and Anthropic. Never goes into the repository or to the browser |
+| `LLM_PROVIDER` | `None` (default), `Ollama`, `OpenAI`, `Anthropic` or `Gemini` |
+| `LLM_MODEL` | The model, for example `llama3.1:8b`, `gpt-4o-mini`, `claude-opus-5-5` or `gemini-2.5-flash`. There is no default |
+| `LLM_API_KEY` | The provider's key, for OpenAI, Anthropic and Gemini. Never goes into the repository or to the browser |
 | `LLM_ENDPOINT` | The address of Ollama, or of a service compatible with the OpenAI API |
 | `LLM_DAILY_TOKEN_LIMIT` | Token ceiling per person over 24 hours (default 200,000) |
 
@@ -213,6 +213,11 @@ The calls are billed to whoever owns the key, and the ceiling is there to protec
 from a bug that repeats calls, from other people on the instance and from a stolen session. Above
 it, the request is refused before it is queued, with the time you can ask again. Ollama runs
 locally, with no key and without the resume leaving the machine.
+
+> **Gemini on the free tier:** under the [Gemini API terms](https://ai.google.dev/gemini/terms),
+> what is sent without active billing may be used by Google to improve its products, and human
+> reviewers may read prompts and answers. The prompt carries lines of your resume. Use the free
+> tier with test data only; with a real resume, use a project with billing.
 
 `docker compose down` stops it. Outside containers: `dotnet build`, `dotnet test`,
 `dotnet run --project src/Vaga.Lumi.Api`, and `cd web && npm ci && npm run dev`.
