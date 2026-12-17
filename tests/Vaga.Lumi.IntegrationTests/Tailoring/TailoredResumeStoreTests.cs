@@ -99,6 +99,52 @@ public sealed class TailoredResumeStoreTests : IAsyncLifetime
         Assert.Single(await ListAsync(user, slug) ?? []);
     }
 
+    /// <summary>
+    /// Requests that arrive together are weighed one after another: read-then-insert, unserialised,
+    /// let each of them see the same room and all of them take it.
+    /// </summary>
+    [Fact]
+    public async Task Concurrent_Requests_CannotOvershoot_TheDailyLimit()
+    {
+        var user = await SeedUserAsync();
+        await SaveResumeAsync(user);
+        var slugs = new List<string>();
+
+        for (var i = 0; i < 10; i++)
+        {
+            slugs.Add(await SeedJobAsync());
+        }
+
+        var results = await Task.WhenAll(slugs.Select(slug =>
+            Task.Run(() => RequestAsync(user, slug, new TailoringPolicy { DailyLimit = 1 }))));
+
+        Assert.Single(results, result => result.Outcome == TailoringRequestOutcome.Queued);
+        Assert.All(
+            results.Where(result => result.Outcome != TailoringRequestOutcome.Queued),
+            result => Assert.Equal(TailoringRequestOutcome.LimitReached, result.Outcome));
+    }
+
+    [Fact]
+    public async Task Concurrent_ModelRequests_CannotOvershoot_TheTokenBudget()
+    {
+        var user = await SeedUserAsync();
+        await SaveResumeAsync(user);
+        var slugs = new List<string>();
+
+        for (var i = 0; i < 10; i++)
+        {
+            slugs.Add(await SeedJobAsync());
+        }
+
+        var results = await Task.WhenAll(slugs.Select(slug =>
+            Task.Run(() => RequestAsync(user, slug, method: TailoringMethod.Llm, llm: Budget))));
+
+        Assert.Single(results, result => result.Outcome == TailoringRequestOutcome.Queued);
+        Assert.All(
+            results.Where(result => result.Outcome != TailoringRequestOutcome.Queued),
+            result => Assert.Equal(TailoringRequestOutcome.CostCapReached, result.Outcome));
+    }
+
     [Fact]
     public async Task An_UnknownJob_IsNotFound()
     {
