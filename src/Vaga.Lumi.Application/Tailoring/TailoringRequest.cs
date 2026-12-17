@@ -43,8 +43,9 @@ public enum TailoringRequestOutcome
     AnswerMismatch = 10,
 
     /// <summary>
-    /// A pasted answer arrived while a generation for the job was still pending. A click is
-    /// answered with that row; a paste is refused, since the row does not hold its answer.
+    /// A request arrived while a generation of another kind for the job was still pending — a
+    /// pasted answer, which no pending row holds, or a click for the other kind. A click for the
+    /// pending row's own kind is answered with that row instead.
     /// </summary>
     StillGenerating = 11,
 }

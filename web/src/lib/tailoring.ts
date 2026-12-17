@@ -469,7 +469,7 @@ export function requestMessage(result: Extract<RequestResult, { kind: "failed" }
     case "unreadableAnswer":
       return "Não encontrei a resposta no formato pedido. Cole a resposta inteira do assistente.";
     case "stillGenerating":
-      return "Ainda há uma geração em andamento para esta vaga. Espere ela terminar e envie a resposta de novo.";
+      return "Ainda há uma geração em andamento para esta vaga. Espere ela terminar e tente de novo.";
     case "answerMismatch":
       return "A resposta não traz exatamente as linhas do texto copiado. Cole a resposta inteira, da conversa em que você colou este texto.";
     case "missing":

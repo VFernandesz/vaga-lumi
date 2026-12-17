@@ -70,7 +70,11 @@ internal sealed class TailoredResumeStore : ITailoredResumeStore
 
         if (await GuardAsync(job, now, cancellationToken).ConfigureAwait(false) is { } refused)
         {
-            return refused;
+            // A second click gets its own row back; a click for another kind does not get a row
+            // it did not ask for, passed off as the one it did.
+            return refused.Outcome == TailoringRequestOutcome.AlreadyQueued && refused.Resume!.Method != method
+                ? TailoringRequest.StillGenerating
+                : refused;
         }
 
         if (method == TailoringMethod.Llm)

@@ -482,9 +482,17 @@ describe("manual mode", () => {
       reason: "stillGenerating",
     });
     expect(requestMessage({ kind: "failed", reason: "stillGenerating", retryAfterSeconds: null })).toBe(
-      "Ainda há uma geração em andamento para esta vaga. Espere ela terminar e envie a resposta de novo.",
+      "Ainda há uma geração em andamento para esta vaga. Espere ela terminar e tente de novo.",
     );
     expect(answerAfterRefusal("stillGenerating", "resposta")).toBe("resposta");
+  });
+
+  it("tells a click for another kind made while a generation is running", async () => {
+    const running = fetchWith({ title: "A generation for this job is still running." }, { status: 409 });
+
+    expect(await requestTailored("x", "llm", running as unknown as typeof fetch)).toMatchObject({
+      reason: "stillGenerating",
+    });
   });
 
   it("words the two new refusals", () => {
