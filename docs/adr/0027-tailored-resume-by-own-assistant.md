@@ -101,7 +101,8 @@ wrap its answer.
 - What reaches the person's assistant is what 0026 sends a provider: the kept lines, the job's
   skills and title, and the advert. Where it goes from there is the person's choice, made in their own
   chat.
-- A click for a job that already has a pending row gets that row back. A paste does not, since the
-  row does not hold its answer: it gets 409 "A generation for this job is still running.", and the
-  screen keeps the answer to send again.
+- A click for a job that already has a pending row of its own kind gets that row back. A paste does
+  not, since no pending row holds its answer: it gets 409 "A generation for this job is still
+  running.", and the screen keeps the answer to send again. A click for the other kind gets the
+  same 409. Requests and pastes for one person go through the same per-person lock (0026).
 - Editing the lines by hand before the PDF remains the later review screen (approach C of 0026).

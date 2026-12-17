@@ -127,8 +127,8 @@ empty box.
 
 With a model configured, the page gets a second button, **Gerar com IA**. The rules choose the
 lines the same way; the model only rewords their text in the job's vocabulary, and the code checks
-each one before the PDF. A line that brings a number or a technology the original did not have
-goes back to the text you wrote, and the screen says how many were reworded. The model receives
+each one before the PDF. A line that brings a number (in digits or in words) or a technology the
+original did not have goes back to the text you wrote, and the screen says how many were reworded. The model receives
 only those lines, the job's skills and the advert as delimited text — never your name, contact
 details, companies, dates or education. The PDF never says more than the base resume.
 
@@ -276,8 +276,8 @@ change, so there is no change without a trace and no trace of a change that was 
 the table is append-only by construction. It is personal like the others: scoped by `UserId`, with
 tests proving nobody can read or write another person's trail.
 
-**Language model.** The advert is a stranger's text and goes into the prompt as data, between
-delimiters the advert itself cannot close. The model has no tools, and the answer only counts if it
+**Language model.** The advert is a stranger's text and goes into the prompt as data, sanitised as
+on the job page, between delimiters the advert itself cannot close. The model has no tools, and the answer only counts if it
 matches a strict JSON schema. Even so the code does not trust it: each line is checked against the
 original, and new numbers or technologies are discarded. No automatic retry, bounded output per
 call and a daily ceiling per person; neither the prompt, the advert, the answer nor the key is
