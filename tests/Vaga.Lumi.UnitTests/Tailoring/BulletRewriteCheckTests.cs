@@ -82,6 +82,45 @@ public sealed class BulletRewriteCheckTests
         Assert.Equal(1, result.KeptOriginal);
     }
 
+    [Theory]
+    [InlineData("Desenvolvi a API de pedidos em .NET com 3 serviços e cinco engenheiros")]
+    [InlineData("Desenvolvi a API de pedidos em .NET com 3 serviços para milhares de usuários")]
+    [InlineData("Desenvolvi a API de pedidos em .NET com 3 serviços, dobrando as vendas")]
+    [InlineData("Desenvolvi a API de pedidos em .NET com 3 serviços, cortando a latência pela metade")]
+    [InlineData("Desenvolvi a API de pedidos em .NET com 3 serviços e dezenas de clientes")]
+    [InlineData("Desenvolvi a API de pedidos em .NET com 3 serviços e quarenta por cento menos erros")]
+    [InlineData("Built the orders API in .NET with 3 services for thousands of users")]
+    [InlineData("Built the orders API in .NET with 3 services, twice as fast")]
+    [InlineData("Built the orders API in .NET with 3 services and a million requests")]
+    public void NumberWritten_AsAWord_KeepsOriginal(string reworded)
+    {
+        var result = BulletRewriteCheck.Check(Sent, [new("b1", reworded)], JobSkills);
+
+        Assert.Equal(Original, result.TextById["b1"]);
+    }
+
+    [Fact]
+    public void NumberWord_FromTheOriginal_IsAllowed()
+    {
+        const string original = "Liderei uma equipe de cinco pessoas em .NET";
+        const string reworded = "Conduzi uma equipe de cinco pessoas em .NET";
+        IReadOnlyList<SentBullet> sent = [new("b1", ResumeBullet.Create(original, ["dotnet"]))];
+
+        var result = BulletRewriteCheck.Check(sent, [new("b1", reworded)], JobSkills);
+
+        Assert.Equal(reworded, result.TextById["b1"]);
+    }
+
+    [Theory]
+    [InlineData("Desenvolvi uma API de pedidos em .NET com 3 serviços")]
+    [InlineData("Built one orders API in .NET with 3 services")]
+    public void Article_ThatIsAlsoANumber_IsAllowed(string reworded)
+    {
+        var result = BulletRewriteCheck.Check(Sent, [new("b1", reworded)], JobSkills);
+
+        Assert.Equal(reworded, result.TextById["b1"]);
+    }
+
     [Fact]
     public void Over400_KeepsOriginal()
     {
