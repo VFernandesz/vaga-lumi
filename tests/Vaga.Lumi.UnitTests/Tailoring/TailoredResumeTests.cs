@@ -232,6 +232,11 @@ public sealed class TailoredResumeTests
             TailoredResume.RequestManual(
                 User, Job, 1, new string('a', TailoredResume.ManualAnswerMaxLength + 1), Fingerprint, Now));
 
+    [Fact]
+    public void RequestManual_Refuses_ANulCharacter() =>
+        Assert.ThrowsAny<ArgumentException>(() =>
+            TailoredResume.RequestManual(User, Job, 1, "{\0}", Fingerprint, Now));
+
     [Theory]
     [InlineData("ABCDEF0123456789")]
     [InlineData("0123456789abcde")]

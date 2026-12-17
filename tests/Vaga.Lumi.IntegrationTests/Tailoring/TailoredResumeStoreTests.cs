@@ -456,6 +456,11 @@ public sealed class TailoredResumeStoreTests : IAsyncLifetime
             (await PromptAsync(await SeedUserAsync(), await SeedJobAsync(["postgres"]))).Status);
 
     [Fact]
+    public async Task Request_Refuses_TheManualMethod_BeforeLookingAnythingUp() =>
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+            await RequestAsync(await SeedUserAsync(), "no-such-job", method: TailoringMethod.Manual));
+
+    [Fact]
     public async Task RequestManual_Queues_ARow_WithTheAnswer()
     {
         var user = await SeedUserAsync();
