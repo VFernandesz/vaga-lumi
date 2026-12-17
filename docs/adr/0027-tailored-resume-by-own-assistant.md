@@ -35,11 +35,18 @@ Three approaches were considered:
 | C | The check runs in the browser | Rejected: the check is a security boundary |
 
 `GET /jobs/{slug}/tailored-resumes/prompt` runs the same path the worker runs: `ResumeTailor.ByRules`
-over the current base version, `BulletIds.Enumerate`, `TailoringPrompt.Build`, with the advert
+over the current base version, `BulletIds.Enumerate` with a tag, `TailoringPrompt.Build`, with the advert
 converted by the same `AdvertText`. The two parts are joined with a blank line, because a chat takes
 one message. It answers the text and a fingerprint: the first 16 hex characters of the text's
 SHA-256. Reading it creates nothing and counts toward no limit. The response is `private, no-store`,
 because it holds the person's résumé lines.
+
+The ids in this prompt carry a tag: four hex characters of the SHA-256 of the lines' text
+(`b1-3fa2`, from `BulletIds.TagFor`). The model mode keeps the plain `b1`. A person may keep several
+chats open, and an answer copied from the one about another job would otherwise name the same `b1`,
+`b2`… and pass the id check with text about other lines. With the tag it names ids these lines do not
+have. An answer about the same lines, from another job's chat, still passes: its text is about these
+lines.
 
 The fingerprint travels with the screen, never inside the prompt. An assistant cannot be trusted to
 echo it back, and the person never has to see it. Because it is deterministic, reopening the dialog
@@ -50,9 +57,11 @@ later gives the same value as long as nothing has changed.
 `POST /jobs/{slug}/tailored-resumes` with `{"method":"manual","answer":…,"fingerprint":…}`.
 
 **At the API.** The API rebuilds the prompt and compares fingerprints. A mismatch answers 409 "The
-job or the résumé changed since the prompt was copied." The answer is read too, and an answer with
-nothing in the requested shape gets 422, so a wrong paste is reported at once and does not become a
-failed row. Only then is a `TailoringMethod.Manual` row created. It carries the answer and the
+job or the résumé changed since the prompt was copied." The answer is read too. An answer with
+nothing in the requested shape gets 422 "The answer is not in the shape asked for.", and one whose
+ids are not exactly the ones sent gets 422 "The answer is not about the lines that were sent." A
+wrong paste is reported at once, does not become a failed row, and spends nothing of the daily limit.
+Only then is a `TailoringMethod.Manual` row created. It carries the answer and the
 fingerprint in two nullable columns.
 
 **At the worker.** The worker repeats the comparison. A sync landing in the seconds between the paste
@@ -83,13 +92,16 @@ wrap its answer.
 - The reworded résumé works with any chat assistant and no key, at no cost to the server. The page
   always shows the button.
 - The answer is untrusted input end to end:
-  - size-limited to 64 KiB of UTF-8, with the route's body limit raised to 256 KiB so that the
-    validator, not the transport, is what refuses an answer that is too long;
+  - size-limited to 64 KiB of UTF-8, with the route's body limit raised to 512 KiB so that the
+    validator, not the transport, is what refuses an answer that is too long, even one whose every
+    character a client escaped to the six bytes of `\u0001`;
+  - refused with a NUL character, which PostgreSQL text cannot hold;
   - strictly parsed and checked line by line;
   - never rendered as HTML and never logged.
 - What reaches the person's assistant is what 0026 sends a provider: the kept lines, the job's
   skills and title, and the advert. Where it goes from there is the person's choice, made in their own
   chat.
-- Like other requests, a paste for a job that already has a pending row gets that row back. The pasted
-  answer is then not used. Pending rows last seconds, so this is accepted.
+- A click for a job that already has a pending row gets that row back. A paste does not, since the
+  row does not hold its answer: it gets 409 "A generation for this job is still running.", and the
+  screen keeps the answer to send again.
 - Editing the lines by hand before the PDF remains the later review screen (approach C of 0026).

@@ -132,7 +132,8 @@ o texto pronto com um botão de copiar; você cola no assistente que já usa —
 outro, numa assinatura comum de chat — e cola a resposta de volta. O servidor confere a resposta
 exatamente como confere a de um modelo, e o PDF sai igual. Não precisa de chave e não custa nada no
 servidor. Se a vaga ou o currículo mudar entre copiar e colar, a tela pede para copiar de novo, em
-vez de imprimir linhas que não são mais as que foram enviadas.
+vez de imprimir linhas que não são mais as que foram enviadas. Uma resposta colada da conversa
+errada, sobre outras linhas, é recusada na hora, sem gastar o limite do dia.
 
 ## Como é construído
 

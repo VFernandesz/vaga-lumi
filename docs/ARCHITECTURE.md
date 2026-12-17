@@ -832,7 +832,7 @@ and stores the PDF.
 | --- | --- | --- |
 | The rules | `ResumeTailor.ByRules` | which lines are kept and in what order; nothing is written |
 | The rewording | `BulletIds`, `TailoringPrompt`, `RewriteAnswer`, `BulletRewriteCheck`, `IBulletRewriter` / `ChatBulletRewriter` | `Llm` rows only: the kept lines by id, the fenced advert, the strict parse, the line-by-line check |
-| The manual mode | `ManualPrompt`, `RewriteAnswer.Extract`, `TailoredResumeStore.GetManualPromptAsync` / `RequestManualAsync` | `Manual` rows only: the same prompt as one block with a fingerprint, rebuilt and compared at paste time and again by the worker; the fence or sentence around the JSON forgiven, the JSON itself read as strictly as a model's |
+| The manual mode | `ManualPrompt`, `RewriteAnswer.Extract`, `TailoredResumeStore.GetManualPromptAsync` / `RequestManualAsync` | `Manual` rows only: the same prompt as one block with a fingerprint, rebuilt and compared at paste time and again by the worker; ids tagged by the lines' text (`b1-3fa2`), so an answer about other lines is refused; the fence or sentence around the JSON forgiven, the JSON itself read as strictly as a model's, and its ids checked before the row is created |
 | The budget | `LlmPolicy`, `TailoredResumeStore` | tokens per person over 24 h, a reservation per pending row, checked before queueing |
 | A generation | `TailoredResume` | one row per request: `Pending`, then `Ready` or `Failed`, once |
 | The request | `ITailoredResumeStore` / `TailoredResumeStore`, `TailoringPolicy` | one pending per job, the daily limit, the base version fixed at request time |
@@ -896,7 +896,8 @@ What makes this safe to expose:
   out the prompt with a fingerprint of its text and creates nothing until the answer comes back.
   The API rebuilds the prompt and compares fingerprints before queueing, and the worker does it
   again, so an answer copied before the job or the résumé changed is never printed against other
-  lines. The answer is kept on the row only until the row ends. See
+  lines. The ids carry a tag of the lines' text, so an answer copied from a chat about other lines
+  names none of them, and the API refuses it before queueing. The answer is kept on the row only until the row ends. See
   [adr/0027](adr/0027-tailored-resume-by-own-assistant.md).
 
 A ready row keeps the tailored document beside the PDF, through the same `ResumeDocumentMapping` the
