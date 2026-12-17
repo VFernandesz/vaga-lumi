@@ -127,11 +127,11 @@ internal static class TailoringEndpoints
                     detail: "Paste the assistant's whole answer; it should hold a JSON object with a \"bullets\" list.",
                     statusCode: StatusCodes.Status422UnprocessableEntity),
 
-                // 409: nothing is wrong with the answer, and sending it again once the row in
-                // flight ends is the way out.
+                // 409: nothing is wrong with the request — a pasted answer, or a click for another
+                // kind — and sending it again once the row in flight ends is the way out.
                 TailoringRequestOutcome.StillGenerating => Results.Problem(
                     title: "A generation for this job is still running.",
-                    detail: "Wait for it to finish, then send the answer again.",
+                    detail: "Wait for it to finish, then try again.",
                     statusCode: StatusCodes.Status409Conflict),
 
                 TailoringRequestOutcome.AnswerMismatch => Results.Problem(

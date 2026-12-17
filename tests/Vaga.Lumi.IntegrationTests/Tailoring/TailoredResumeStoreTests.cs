@@ -77,6 +77,28 @@ public sealed class TailoredResumeStoreTests : IAsyncLifetime
         Assert.Single(await ListAsync(user, slug) ?? []);
     }
 
+    /// <summary>
+    /// A pending row answers a second click for the same kind only. Asked for the other kind, it
+    /// would hand back something the person did not ask for, as if it were what they did.
+    /// </summary>
+    [Theory]
+    [InlineData(TailoringMethod.Rules, TailoringMethod.Llm)]
+    [InlineData(TailoringMethod.Llm, TailoringMethod.Rules)]
+    public async Task A_RequestOfAnotherKind_WhilePending_IsStillGenerating(TailoringMethod first, TailoringMethod second)
+    {
+        var user = await SeedUserAsync();
+        await SaveResumeAsync(user);
+        var slug = await SeedJobAsync();
+        var llm = new LlmPolicy { Enabled = true };
+
+        await RequestAsync(user, slug, method: first, llm: llm);
+        var refused = await RequestAsync(user, slug, method: second, llm: llm);
+
+        Assert.Equal(TailoringRequestOutcome.StillGenerating, refused.Outcome);
+        Assert.Null(refused.Resume);
+        Assert.Single(await ListAsync(user, slug) ?? []);
+    }
+
     [Fact]
     public async Task An_UnknownJob_IsNotFound()
     {
